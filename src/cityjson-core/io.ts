@@ -11,8 +11,12 @@ export type CityJsonLoadOptions = CityJsonParseOptions & {
   onLoad?: (dataset: ViewerDataset, text: string) => void
 }
 
-export async function loadCityJsonSequenceFromUrl(url: string, sourceName: string) {
-  return loadCityJsonFromUrl(url, sourceName, { cityJsonKind: 'sequence' })
+export async function loadCityJsonSequenceFromUrl(
+  url: string,
+  sourceName: string,
+  options?: Omit<CityJsonLoadOptions, 'cityJsonKind' | 'kind'>,
+) {
+  return loadCityJsonFromUrl(url, sourceName, { ...options, cityJsonKind: 'sequence' })
 }
 
 export async function loadCityJsonFromUrl(
@@ -37,8 +41,11 @@ export async function loadCityJsonFromUrl(
   })
 }
 
-export async function loadCityJsonSequenceFromFile(file: File) {
-  return loadCityJsonFromFile(file, { cityJsonKind: 'sequence' })
+export async function loadCityJsonSequenceFromFile(
+  file: File,
+  options?: Omit<CityJsonLoadOptions, 'cityJsonKind' | 'kind'>,
+) {
+  return loadCityJsonFromFile(file, { ...options, cityJsonKind: 'sequence' })
 }
 
 export async function loadCityJsonFromFile(

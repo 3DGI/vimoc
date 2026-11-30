@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { collectAttributeValues } from './attributes'
 import { resolveObjectGeometries } from './geometry'
 import { combineViewerDatasets, parseCityJson, parseCityJsonSequence } from './parse'
+import { getDatasetCrs, reprojectDataset } from './reproject'
+import type { CityJsonReprojection } from './reproject'
 
 const document = {
   type: 'CityJSON', version: '2.0',
@@ -61,4 +63,66 @@ describe('standalone CityJSON core', () => {
     expect([...collectAttributeValues(dataset, 'flag', true)].map(entry => entry[1])).toEqual([false, false])
     expect([...collectAttributeValues(dataset, 'absent', true)].map(entry => entry[1])).toEqual([null, null])
   })
+})
+
+test('reprojection runs after decoding and derives consistent bounds for documents and sequences', () => {
+  const metadata = { referenceSystem: 'https://www.opengis.net/def/crs/EPSG/0/28992' }
+  const reprojection: CityJsonReprojection = {
+    targetCrs: 'working-grid',
+    transform(x, y, z, sourceCrs) {
+      expect(sourceCrs).toBe('EPSG:28992')
+      return [y - 400000, 100010 - x, z * 2]
+    },
+  }
+  const source = JSON.stringify({ ...document, metadata })
+  const sequence = [
+    JSON.stringify({ type: 'CityJSON', version: document.version, transform: document.transform, metadata }),
+    JSON.stringify({ type: 'CityJSONFeature', id: 'parent', CityObjects: document.CityObjects, vertices: document.vertices }),
+  ].join('\n')
+
+  for (const text of [source, sequence]) {
+    const original = parseCityJson(text, 'sample')
+    const projected = parseCityJson(text, 'sample', {
+      reprojection,
+      onFeature(feature) {
+        expect(feature.extent).toEqual([0, 0, 0, 10, 10, 20])
+        return feature
+      },
+    })
+    expect(projected).toEqual(reprojectDataset(original, reprojection))
+    expect(getDatasetCrs(projected)).toBe('working-grid')
+    expect(projected.metadata).toEqual(metadata)
+    expect(projected.center).toEqual([5, 5, 10])
+    expect(vertexAt(original.features[0].vertices, 0)).toEqual([100000, 400000, 0])
+    expect(() => combineViewerDatasets([original, projected])).toThrow('common CRS')
+  }
+})
+
+test('reprojection updates object bounds and validation locations and preserves the original data on failure', () => {
+  const original = parseCityJson(JSON.stringify(document), 'sample')
+  const [feature] = original.features
+  const child = feature.objects.find(object => object.id === 'child')!
+  child.geographicalExtent = feature.extent
+  feature.errors.push({
+    id: 'error', code: 1, description: '', info: '', cityObjectId: 'child', geometryIndex: 0,
+    shellIndex: null, faceIndex: 0, ringIndex: null, vertexIndex: 0, location: [100000, 400000, 0],
+  })
+
+  const projected = reprojectDataset(original, {
+    sourceCrs: 'custom',
+    targetCrs: 'translated',
+    transform(x, y, z, sourceCrs) {
+      expect(sourceCrs).toBe('custom')
+      return [x + 1, y + 2, z + 3]
+    },
+  })
+  expect(projected.features[0].errors[0].location).toEqual([100001, 400002, 3])
+  expect(projected.features[0].objects.find(object => object.id === 'child')?.geographicalExtent)
+    .toEqual([100001, 400002, 3, 100011, 400012, 13])
+  expect(() => reprojectDataset(original, {
+    targetCrs: 'bad',
+    transform: (_x, y, z) => [NaN, y, z],
+  })).toThrow('non-finite coordinate')
+  expect(feature.errors[0].location).toEqual([100000, 400000, 0])
+  expect(vertexAt(feature.vertices, 0)).toEqual([100000, 400000, 0])
 })

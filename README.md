@@ -1,9 +1,11 @@
 # vimoc
 
-TypeScript modules for parsing CityJSON and CityJSONSeq, colouring objects by
-attribute, and rendering CityJSON in Three.js. The modules originated in
+Modules for parsing and reprojecting CityJSON and CityJSONSeq, colouring objects
+by attribute, and rendering CityJSON and 3D Tiles with Three.js and MapLibre.
+The CityJSON modules originated in
 [CJLoupe](https://github.com/3DGI/CJLoupe/tree/9ec99bb1cc8104d5ae472b0e0b2ce4d9c1d44b96/src/modules)
-and are licensed under [GPL-3.0-or-later](LICENSE).
+and are licensed under [GPL-3.0-or-later](LICENSE). The MapLibre viewer incorporates
+code from 3DToML. See its [MIT license](src/maplibre/LICENSE) and [notice](src/maplibre/NOTICE).
 
 ## Installation
 
@@ -14,18 +16,26 @@ repository owner and a tag or commit.
 bun add git+https://github.com/OWNER/vimoc.git#REF
 ```
 
-The package exports TypeScript source for Bun and TypeScript-aware bundlers such
-as Vite. To use `vimoc/cj-three`, install `three@^0.181.2` and, for TypeScript
-type checking, `@types/three@^0.181.0` in the host project.
+The package exports source for Bun and TypeScript-aware bundlers such as Vite.
+For the MapLibre viewers, install `three@0.185.1` and `maplibre-gl@6.15.0`.
+Add `@types/three@^0.185.0` for TypeScript. The bundler must handle CSS, PNGs,
+and the MapLibre worker asset. Keep the MapLibre version pinned because the
+shared viewer uses its internal camera API for terrain depth alignment.
+
+The standalone `vimoc/cj-three` module also supports `three@^0.181.2` with
+`@types/three@^0.181.0`.
 
 ## Entry points
 
 | Import | Responsibilities |
 | --- | --- |
-| `vimoc/cityjson-core` | Parsing, dataset composition, object identity, attribute inheritance, LoD resolution, and packed geometry buffers |
+| `vimoc/cityjson-core` | Parsing, dataset composition, object identity, attribute inheritance, LoD resolution, reprojection, and packed geometry buffers |
 | `vimoc/cityjson-core/io` | File and URL loading with browser APIs and optional cancellation for fetches |
 | `vimoc/colors` | Attribute analysis, palettes, histograms, and colour settings |
 | `vimoc/cj-three` | Geometry construction, materials, batching, source-aware picking, and a scene layer |
+| `vimoc/maplibre` | Shared MapLibre and Three.js viewer with a custom layer, camera, terrain and basemap controls |
+| `vimoc/maplibre/cityjson` | CityJSON placement, styling and picking in the shared viewer |
+| `vimoc/maplibre/3dtiles` | 3DToML's `MapTilesViewer`, with streamed tiles, structural metadata and styling |
 
 ## Using a layer in a Three.js scene
 
@@ -57,8 +67,90 @@ host scene's coordinate system.
 
 Use `setGeometryDisplayMode`, `setAppearance`, `setTheme`, and `setAttributeColors`
 to change presentation. `previewColorDomain({ min, max })` updates colour
-uniforms for that layer. Call `updateFeature(featureId)` after changing a feature
+uniforms for that layer. Use `setSelectedObject(hit)` to highlight a picked object.
+Call `updateFeature(featureId)` after changing a feature
 in the host's dataset.
+
+## Reprojecting CityJSON
+
+Pass `{ reprojection: { targetCrs, transform } }` to
+`parseCityJson`, `parseCityJsonSequence`, or the file and URL loaders.
+The parser applies the transform to decoded Float64 coordinates before computing
+bounds and invoking the feature and dataset callbacks.
+
+Call `reprojectDataset(dataset, { targetCrs, transform })` for an
+already parsed dataset. This returns new vertex buffers and derives feature
+extents, dataset bounds and the centre from the transformed geometry. It also
+transforms any validation error locations. Object extents supplied in the source
+are recalculated from their geometry when available.
+
+The callback receives `(x, y, z, sourceCrs)` and returns `[x, y, z]` in the target
+CRS. The source CRS comes from the dataset's current coordinate system or the
+original `metadata.referenceSystem`. Supply `sourceCrs` to override it. Use
+`getDatasetCrs(dataset)` to read the current CRS. The dataset's original metadata
+records its source. When combining datasets, give them a common working CRS first.
+
+## Showing CityJSON on MapLibre
+
+```ts
+import { parseCityJson } from 'vimoc/cityjson-core'
+import { MapCityJsonViewer } from 'vimoc/maplibre/cityjson'
+
+const dataset = parseCityJson(sourceText, 'buildings.city.json')
+const viewer = new MapCityJsonViewer(document.getElementById('map')!, {
+  dataset,
+  // This example's source is already longitude, latitude and altitude in metres.
+  toLngLat: (lng, lat, height) => [lng, lat, height],
+  cityLayer: { appearanceMode: 'semantic' },
+})
+
+const unsubscribe = viewer.on('object-picked', hit => {
+  if (hit) console.log(hit.objectId, hit.attributes, hit.lngLatHeight)
+})
+
+// When the host removes the viewer:
+unsubscribe()
+viewer.destroy()
+```
+
+Give the map container a nonzero width and height and use a Mercator basemap.
+For projected inputs, supply a `toLngLat(x, y, z, sourceCrs)` callback that
+converts the source CRS and returns altitude in metres relative to the map's
+elevation datum. The adapter projects the returned coordinates to Mercator once
+per dataset. Pan, pitch and zoom update the map transform each frame.
+
+Use `viewer.setData(dataset)` to replace the model and `viewer.setData(null)`
+to clear it. Use `viewer.cityLayer` for LoD and appearance controls.
+`fitToData()` frames the current data. The viewer automatically fits the first
+dataset unless an initial camera is supplied or `fitOnLoad` is disabled.
+
+## Streaming 3D Tiles
+
+Install the additional peers for this entry point.
+
+```sh
+bun add 3d-tiles-renderer@0.5.3 @bertt/3dtilesrenderer-styling-plugin@0.1.0 tweakpane@^1.6.1
+```
+
+```ts
+import { MapTilesViewer } from 'vimoc/maplibre/3dtiles'
+
+const viewer = new MapTilesViewer(document.getElementById('map')!, {
+  tilesUrl: 'https://example.org/buildings/tileset.json',
+  initialCamera: { lng: 5.3872, lat: 52.1552, ox: 400, oy: 400, oz: 400 },
+})
+```
+
+3DToML clients can switch the import to this entry point and keep their existing
+viewer options, events and methods, including `setTilesUrl()`. Feature picking
+and attribute styling use the tileset's glTF structural metadata. The tile peers
+are optional package dependencies for parser, Three.js, and CityJSON map clients.
+
+For another model format, extend `MapThreeViewer`. Add the source's Three.js
+group in `onSceneReady()`, place it in the viewer's local east/up/south frame in
+`updateModelFrame()`, and release the source's resources in `disposeModels()`.
+Streaming sources can use the split projection and view camera in
+`updateModels()`.
 
 ## Packed geometry and attributes
 

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { Vec3, ViewerDataset, ViewerGeometryDisplayMode } from '../cityjson-core/types'
 import type { ViewerAttributeColorState } from '../colors/types'
 import { getGeometryDisplayModeKey } from '../cityjson-core/geometry'
+import { viewerObjectKey } from '../cityjson-core/identity'
 import { createAttributeColorSharedUniforms, createNormalColorUniforms, createSelectionTintUniforms, createSemanticSurfaceSharedUniforms } from './materials'
 import type { SceneBuildOptions } from './scene'
 import { clearLayerGeometry, rebuildFeatureGeometry, rebuildScene, resolveBatchedObjectColor, resolveObjectHit, syncRuntimeAttributeColor } from './scene'
@@ -46,6 +47,14 @@ export function createCityLayer(options: CityLayerOptions = {}) {
   const state = createLayerState(options)
   let dataset: ViewerDataset | null = null
   let disposed = false
+  let selectedKey: string | null = null
+  const syncSelection = () => {
+    state.selectionTintUniforms.selectedObjectId.value = selectedKey
+      ? state.shaderObjectIdsByObjectKey.get(selectedKey) ?? -1
+      : -1
+    // -2 selects every face of the object, while -1 clears the face selection.
+    state.selectionTintUniforms.selectedFaceIndex.value = selectedKey ? -2 : -1
+  }
   const build: SceneBuildOptions = { geometryDisplayMode: options.geometryDisplayMode ?? { kind: 'best' } }
   const changed = () => options.onChange?.()
   const assertActive = () => { if (disposed) throw new Error('City layer has been disposed.') }
@@ -56,6 +65,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
   const rebuild = () => {
     if (dataset) rebuildScene(state, dataset, build)
     applyVisibility()
+    syncSelection()
     changed()
   }
   return {
@@ -64,6 +74,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
     setData(data: ViewerDataset | null) {
       assertActive()
       dataset = data && options.origin ? { ...data, center: [...options.origin] } : data
+      selectedKey = null
       if (!dataset) clearLayerGeometry(state)
       rebuild()
     },
@@ -104,13 +115,23 @@ export function createCityLayer(options: CityLayerOptions = {}) {
       if (dataset) rebuildFeatureGeometry(state, dataset, featureId, build, changedVertexIndex)
       changed()
     },
+    setSelectedObject(target: { featureId: string; objectId: string } | null, color?: THREE.ColorRepresentation) {
+      assertActive()
+      selectedKey = target ? viewerObjectKey(target.featureId, target.objectId) : null
+      if (color !== undefined) state.selectionTintUniforms.color.value.set(color)
+      syncSelection()
+      changed()
+    },
     pick(raycaster: THREE.Raycaster) {
       assertActive()
       state.rootGroup.updateMatrixWorld(true)
       const objects = [...state.meshesByRenderKey.values(), ...state.batchedMeshes].filter(object => object.visible)
       for (const hit of raycaster.intersectObjects(objects, false)) {
         const target = resolveObjectHit(hit)
-        if (target) return { ...target, point: hit.point, distance: hit.distance }
+        if (target) {
+          const normal = hit.face?.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld))
+          return { ...target, point: hit.point, distance: hit.distance, normal }
+        }
       }
       return null
     },

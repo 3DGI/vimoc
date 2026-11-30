@@ -1,5 +1,7 @@
 import { buildPackedPolygons, uniqueIndices } from './buffers'
-import { readGeographicalExtent } from './extents'
+import { calculateCombinedExtent, calculateGeometryExtent, extentCenter, readGeographicalExtent } from './extents'
+import { getDatasetCrs, readReferenceSystem, reprojectGeometry } from './reproject'
+import type { CityJsonReprojection } from './reproject'
 import { measurePerformance, nowPerformance, recordPerformanceMeasure } from './performance'
 import type { CityJsonDocument, CityJsonFeature, CityJsonGeometry, CityJsonHeader, CityJsonObject, CityJsonSemantics, CityJsonTransform, ViewerDatasetInfo } from './source-types'
 import type { PolygonRings, Vec3, ViewerCityObject, ViewerDataset, ViewerDatasetSource, ViewerFeature, ViewerObjectGeometry, ViewerSemanticSurface } from './types'
@@ -8,6 +10,7 @@ const featureLabelCollator = new Intl.Collator(undefined, { numeric: true })
 
 export type CityJsonParseOptions = {
   kind?: 'auto' | 'document' | 'sequence'
+  reprojection?: CityJsonReprojection
   onFeature?: (feature: ViewerFeature, objects: Record<string, CityJsonObject>, header: CityJsonHeader) => ViewerFeature
   onDataset?: (dataset: ViewerDataset, header: CityJsonHeader) => ViewerDataset
   objectAttributes?: (object: CityJsonObject) => Record<string, unknown>
@@ -20,6 +23,11 @@ export function combineViewerDatasets(datasets: ViewerDataset[]): ViewerDataset 
 
   if (datasets.length === 1) {
     return datasets[0]
+  }
+
+  const coordinateReferenceSystem = getDatasetCrs(datasets[0])
+  if (datasets.some(dataset => getDatasetCrs(dataset) !== coordinateReferenceSystem)) {
+    throw new Error('Reproject CityJSON datasets to a common CRS before combining them.')
   }
 
   const featureIdCounts = new Map<string, number>()
@@ -44,11 +52,7 @@ export function combineViewerDatasets(datasets: ViewerDataset[]): ViewerDataset 
   features.sort((left, right) => featureLabelCollator.compare(left.label, right.label))
 
   const extent = calculateCombinedExtent(features)
-  const center: Vec3 = [
-    (extent[0] + extent[3]) / 2,
-    (extent[1] + extent[4]) / 2,
-    (extent[2] + extent[5]) / 2,
-  ]
+  const center = extentCenter(extent)
   const sources = datasets.flatMap(getDatasetSources)
   const sourceName = `${sources.length} CityJSON files`
   const sourceLocation = sources.map((source) => source.location).join('\n')
@@ -76,6 +80,7 @@ export function combineViewerDatasets(datasets: ViewerDataset[]): ViewerDataset 
     cityJsonKind: cityJsonKinds.size === 1 ? [...cityJsonKinds][0] ?? 'Multiple' : 'Multiple',
     transform: null,
     metadata: null,
+    coordinateReferenceSystem,
   }
 }
 
@@ -148,6 +153,7 @@ export function parseCityJsonSequence(text: string, sourceName: string, options:
     const header = measurePerformance('cjvis:cityjsonseq:parse-header', () => JSON.parse(lines[headerLineIndex]) as CityJsonHeader)
     const transform = header.transform ?? {}
     const info = extractDatasetInfo(header)
+    const sourceCrs = readReferenceSystem(info.metadata)
 
     const features: ViewerFeature[] = []
 
@@ -199,6 +205,7 @@ export function parseCityJsonSequence(text: string, sourceName: string, options:
           cityObjects: feature.CityObjects,
           vertices: worldVertices,
           options,
+          sourceCrs,
         })
         viewerFeatureDuration += nowPerformance() - startedAt
 
@@ -240,6 +247,7 @@ function parseCityJsonDocument(document: CityJsonDocument, sourceName: string, o
     const vertices = document.vertices
     const transform = document.transform ?? {}
     const info = extractDatasetInfo(document)
+    const sourceCrs = readReferenceSystem(info.metadata)
     const featureRootIds = measurePerformance('cjvis:cityjson:collect-feature-roots', () =>
       collectFeatureRootIds(cityObjectsById),
     )
@@ -267,6 +275,7 @@ function parseCityJsonDocument(document: CityJsonDocument, sourceName: string, o
           remap: localized.remap,
           vertices: localized.vertices,
           options,
+          sourceCrs,
         })
 
         if (viewerFeature) {
@@ -288,6 +297,7 @@ function parseCityJsonDocument(document: CityJsonDocument, sourceName: string, o
           remap: localized.remap,
           vertices: localized.vertices,
           options,
+          sourceCrs,
         })
 
         if (viewerFeature) {
@@ -323,26 +333,8 @@ function createViewerDataset(
 
   features.sort((left, right) => featureLabelCollator.compare(left.label, right.label))
 
-  const globalMin: Vec3 = [Infinity, Infinity, Infinity]
-  const globalMax: Vec3 = [-Infinity, -Infinity, -Infinity]
-
-  for (const feature of features) {
-    updateGlobalExtent(globalMin, globalMax, feature.extent)
-  }
-
-  const extent: ViewerDataset['extent'] = [
-    globalMin[0],
-    globalMin[1],
-    globalMin[2],
-    globalMax[0],
-    globalMax[1],
-    globalMax[2],
-  ]
-  const center: Vec3 = [
-    (extent[0] + extent[3]) / 2,
-    (extent[1] + extent[4]) / 2,
-    (extent[2] + extent[5]) / 2,
-  ]
+  const extent = calculateCombinedExtent(features)
+  const center = extentCenter(extent)
 
   const dataset: ViewerDataset = {
     sourceName,
@@ -367,6 +359,7 @@ function createViewerDataset(
     extent,
     features,
     ...info,
+    coordinateReferenceSystem: options.reprojection?.targetCrs ?? readReferenceSystem(info.metadata),
     cityJsonKind,
   }
   return options.onDataset?.(dataset, sourceHeader) ?? dataset
@@ -390,24 +383,6 @@ function getDatasetSources(dataset: ViewerDataset): ViewerDatasetSource[] {
           metadata: dataset.metadata,
         },
       ]
-}
-
-function calculateCombinedExtent(features: ViewerFeature[]): ViewerDataset['extent'] {
-  const globalMin: Vec3 = [Infinity, Infinity, Infinity]
-  const globalMax: Vec3 = [-Infinity, -Infinity, -Infinity]
-
-  for (const feature of features) {
-    updateGlobalExtent(globalMin, globalMax, feature.extent)
-  }
-
-  return [
-    globalMin[0],
-    globalMin[1],
-    globalMin[2],
-    globalMax[0],
-    globalMax[1],
-    globalMax[2],
-  ]
 }
 
 function createUniqueFeatureId(featureId: string, usedFeatureIds: Set<string>) {
@@ -473,6 +448,7 @@ function createViewerFeature({
   vertices,
   remap,
   options,
+  sourceCrs,
 }: {
   featureId: string
   rootObjectId: string
@@ -481,16 +457,17 @@ function createViewerFeature({
   vertices: Float64Array
   remap?: ReadonlyMap<number, number>
   options: CityJsonParseOptions
+  sourceCrs: string | null
 }): ViewerFeature | null {
   const objects = createViewerObjects(cityObjects, options, remap)
-  const renderableObjects = objects.filter((object) => object.geometries.length > 0)
-  if (renderableObjects.length === 0) {
+  if (!objects.some(object => object.geometries.length > 0)) {
     return null
   }
 
-  const extent = calculateExtentFromIndices(vertices, (function* () {
-    for (const object of renderableObjects) for (const geometry of object.geometries) yield* geometry.vertexIndices
-  })())
+  const projected = options.reprojection
+    ? reprojectGeometry(vertices, objects, options.reprojection, sourceCrs)
+    : { objects, extent: calculateGeometryExtent(vertices, objects) }
+  const { extent } = projected
   if (!extent) {
     return null
   }
@@ -504,7 +481,7 @@ function createViewerFeature({
     errors: [],
     attributes: (options.objectAttributes?.(rootObject) ?? rootObject.attributes ?? {}),
     vertices,
-    objects,
+    objects: projected.objects,
     extent,
   }
 }
@@ -756,40 +733,6 @@ function transformVertices(vertices: number[][], transform: CityJsonTransform, i
     for (let axis = 0; axis < 3; axis++) result[i * 3 + axis] = (vertex[axis] ?? 0) * (scale[axis] ?? 1) + (translate[axis] ?? 0)
   }
   return result
-}
-
-function calculateExtentFromIndices(
-  vertices: Float64Array,
-  indices: Iterable<number>,
-): ViewerFeature['extent'] | null {
-  const min: Vec3 = [Infinity, Infinity, Infinity]
-  const max: Vec3 = [-Infinity, -Infinity, -Infinity]
-  let hasVertex = false
-
-  for (const index of indices) {
-    if (index >= vertices.length / 3) continue
-    hasVertex = true
-    for (let axis = 0; axis < 3; axis += 1) {
-      const value = vertices[index * 3 + axis]
-      min[axis] = Math.min(min[axis], value)
-      max[axis] = Math.max(max[axis], value)
-    }
-  }
-
-  return hasVertex ? [min[0], min[1], min[2], max[0], max[1], max[2]] : null
-}
-
-function updateGlobalExtent(
-  globalMin: Vec3,
-  globalMax: Vec3,
-  extent: ViewerFeature['extent'],
-) {
-  globalMin[0] = Math.min(globalMin[0], extent[0])
-  globalMin[1] = Math.min(globalMin[1], extent[1])
-  globalMin[2] = Math.min(globalMin[2], extent[2])
-  globalMax[0] = Math.max(globalMax[0], extent[3])
-  globalMax[1] = Math.max(globalMax[1], extent[4])
-  globalMax[2] = Math.max(globalMax[2], extent[5])
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

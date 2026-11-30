@@ -1,12 +1,16 @@
 {
   "name": "vimoc",
   "version": "0.1.0",
-  "description": "TypeScript modules for reading, colouring, and rendering CityJSON",
+  "description": "TypeScript modules for CityJSON and 3D city model rendering in Three.js and MapLibre",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "files": [
     "src/**/*.ts",
-    "!src/**/*.test.ts"
+    "!src/**/*.test.ts",
+    "src/maplibre/**/*.js",
+    "src/maplibre/assets/*.png",
+    "src/maplibre/LICENSE",
+    "src/maplibre/NOTICE"
   ],
   "exports": {
     "./cityjson-core": "./src/cityjson-core/index.ts",
@@ -31,23 +35,50 @@
     "./cj-three/layer": "./src/cj-three/layer.ts",
     "./cj-three/materials": "./src/cj-three/materials.ts",
     "./cj-three/scene": "./src/cj-three/scene.ts",
-    "./cj-three/types": "./src/cj-three/types.ts"
+    "./cj-three/types": "./src/cj-three/types.ts",
+    "./cityjson-core/reproject": "./src/cityjson-core/reproject.ts",
+    "./maplibre": {
+      "types": "./src/maplibre/index.d.ts",
+      "default": "./src/maplibre/index.js"
+    },
+    "./maplibre/cityjson": "./src/maplibre/cityjson.ts",
+    "./maplibre/3dtiles": {
+      "types": "./src/maplibre/3dtiles/index.d.ts",
+      "default": "./src/maplibre/3dtiles/index.js"
+    }
   },
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "three": "^0.181.2"
+    "three": "^0.181.2 || ^0.185.1",
+    "maplibre-gl": "6.15.0",
+    "3d-tiles-renderer": "0.5.3",
+    "@bertt/3dtilesrenderer-styling-plugin": "0.1.0",
+    "tweakpane": "^1.6.1"
   },
   "peerDependenciesMeta": {
     "three": {
       "optional": true
+    },
+    "maplibre-gl": {
+      "optional": true
+    },
+    "3d-tiles-renderer": {
+      "optional": true
+    },
+    "@bertt/3dtilesrenderer-styling-plugin": {
+      "optional": true
+    },
+    "tweakpane": {
+      "optional": true
     }
   },
   "devDependencies": {
-    "@types/three": "^0.181.0",
-    "three": "^0.181.2",
-    "typescript": "~5.9.3"
+    "@types/three": "^0.185.0",
+    "three": "0.185.1",
+    "typescript": "~5.9.3",
+    "maplibre-gl": "6.15.0"
   }
 }

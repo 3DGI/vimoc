@@ -40,6 +40,8 @@ export interface ViewerValidationError {
 }
 
 export interface ViewerDataset {
+  /** CRS of decoded vertices and derived bounds. Source CRS stays in metadata. */
+  coordinateReferenceSystem?: string | null
   sourceName: string
   sourceLocation: string
   sources: ViewerDatasetSource[]

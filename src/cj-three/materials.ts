@@ -227,9 +227,8 @@ export function applySelectionTintToMaterial(
       `
       #include <color_fragment>
       if (
-        uSelectionTintFaceIndex >= 0.0 &&
         abs(floor(vSelectionShaderObjectId + 0.5) - uSelectionTintObjectId) < 0.5 &&
-        abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5
+        (uSelectionTintFaceIndex == -2.0 || (uSelectionTintFaceIndex >= 0.0 && abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5))
       ) {
         diffuseColor.rgb = mix(diffuseColor.rgb, uSelectionTintColor, uSelectionTintStrength);
       }
@@ -296,9 +295,8 @@ export function applyBatchedSemanticColoringToMaterial(
         }
       }
       if (
-        uSelectionTintFaceIndex >= 0.0 &&
         abs(floor(vSelectionShaderObjectId + 0.5) - uSelectionTintObjectId) < 0.5 &&
-        abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5
+        (uSelectionTintFaceIndex == -2.0 || (uSelectionTintFaceIndex >= 0.0 && abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5))
       ) {
         diffuseColor.rgb = mix(diffuseColor.rgb, uSelectionTintColor, uSelectionTintStrength);
       }
@@ -388,9 +386,8 @@ export function applyBatchedContinuousAttributeColorToMaterial(
         }
       }
       if (
-        uSelectionTintFaceIndex >= 0.0 &&
         abs(floor(vShaderObjectId + 0.5) - uSelectionTintObjectId) < 0.5 &&
-        abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5
+        (uSelectionTintFaceIndex == -2.0 || (uSelectionTintFaceIndex >= 0.0 && abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5))
       ) {
         diffuseColor.rgb = mix(diffuseColor.rgb, uSelectionTintColor, uSelectionTintStrength);
       }
@@ -435,9 +432,8 @@ export function applyBatchedSelectionTintToMaterial(
       `
       #include <color_fragment>
       if (
-        uSelectionTintFaceIndex >= 0.0 &&
         abs(floor(vSelectionShaderObjectId + 0.5) - uSelectionTintObjectId) < 0.5 &&
-        abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5
+        (uSelectionTintFaceIndex == -2.0 || (uSelectionTintFaceIndex >= 0.0 && abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5))
       ) {
         diffuseColor.rgb = mix(diffuseColor.rgb, uSelectionTintColor, uSelectionTintStrength);
       }
@@ -681,9 +677,8 @@ export function ensureAttributeColorUniforms(
         diffuseColor.rgb = mix(diffuseColor.rgb, uSelectionTint, uSelectionTintStrength);
       }
       if (
-        uSelectionTintFaceIndex >= 0.0 &&
         abs(floor(vSelectionShaderObjectId + 0.5) - uSelectionTintObjectId) < 0.5 &&
-        abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5
+        (uSelectionTintFaceIndex == -2.0 || (uSelectionTintFaceIndex >= 0.0 && abs(floor(vSelectionFaceIndex + 0.5) - uSelectionTintFaceIndex) < 0.5))
       ) {
         diffuseColor.rgb = mix(diffuseColor.rgb, uSelectionTint, uSelectionFaceTintStrength);
       }
