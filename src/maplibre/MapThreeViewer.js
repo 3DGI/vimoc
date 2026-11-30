@@ -2,16 +2,15 @@ import {
 	AmbientLight,
 	Color,
 	CylinderGeometry,
-	DirectionalLight,
 	FogExp2,
 	Group,
+	HemisphereLight,
 	LinearToneMapping,
 	MathUtils,
 	Matrix4,
 	Mesh,
 	MeshBasicMaterial,
 	PerspectiveCamera,
-	PointLight,
 	Raycaster,
 	Scene,
 	Sprite,
@@ -118,7 +117,6 @@ export class MapThreeViewer {
 		this.localTransform = new Matrix4();
 		this.projectionMatrix = new Matrix4();
 		this.viewMatrix = new Matrix4();
-		this.cameraLightDirection = new Vector3();
 		this.mouse = new Vector2();
 		this.raycaster = new Raycaster();
 		this.markerHeightRaycaster = new Raycaster();
@@ -137,8 +135,7 @@ export class MapThreeViewer {
 		this.basemapGeneration = 0;
 		this.destroying = false;
 
-		this.pointIntensity = 0.4;
-		this.directionalIntensity = 2;
+		this.hemisphereIntensity = 1.75;
 		this.ambientIntensity = 0.9;
 		this.exposure = 1.1;
 		this.enableFog = false;
@@ -495,13 +492,10 @@ export class MapThreeViewer {
 		this.renderCamera.matrixAutoUpdate = false;
 		this.renderCamera.matrixWorldAutoUpdate = false;
 
-		this.pLight = new PointLight( 0xffffff, this.pointIntensity, 0, 1 );
-		this.scene.add( this.pLight );
-		this.dirLight = new DirectionalLight( 0xffffff, this.directionalIntensity );
-		this.scene.add( this.dirLight );
-		this.scene.add( this.dirLight.target );
 		this.ambLight = new AmbientLight( 0xffffff, this.ambientIntensity );
-		this.scene.add( this.ambLight );
+		this.hemisphereLight = new HemisphereLight( 0xffffff, 0x777777, this.hemisphereIntensity );
+		this.hemisphereLight.position.set( 0.6, 1, - 0.4 );
+		this.scene.add( this.ambLight, this.hemisphereLight );
 
 		this.rayIntersect = new Mesh();
 		const rayIntersectMaterial = new MeshBasicMaterial( { color: 0xe91e63 } );
@@ -564,12 +558,6 @@ export class MapThreeViewer {
 		this.renderCamera.matrixWorld.copy( this.camera.matrixWorld );
 		this.renderCamera.matrixWorldInverse.identity();
 		this.renderCamera.position.copy( this.camera.position );
-		this.pLight.position.copy( this.camera.position );
-		// Use a camera-mounted key light so visible facades retain shape at every bearing.
-		this.camera.getWorldDirection( this.cameraLightDirection );
-		this.dirLight.position.copy( this.camera.position );
-		this.dirLight.target.position.copy( this.camera.position ).add( this.cameraLightDirection );
-		this.dirLight.target.updateMatrixWorld();
 		this.cameraReady = true;
 		this.updateModels();
 		if ( this.markerHeightNeedsUpdate ) {

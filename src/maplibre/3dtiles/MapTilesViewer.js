@@ -110,10 +110,8 @@ export class MapTilesViewer extends MapThreeViewer {
 		const appearance = this.pane.addFolder( { expanded: false, title: 'Appearance' } );
 		appearance.addInput( this, 'ambientIntensity', { min: 0, max: 2, step: 0.1 } )
 			.on( 'change', value => this.ambLight.intensity = value );
-		appearance.addInput( this, 'directionalIntensity', { min: 0, max: 2, step: 0.1 } )
-			.on( 'change', value => this.dirLight.intensity = value );
-		appearance.addInput( this, 'pointIntensity', { min: 0, max: 2, step: 0.1 } )
-			.on( 'change', value => this.pLight.intensity = value );
+		appearance.addInput( this, 'hemisphereIntensity', { min: 0, max: 2, step: 0.1 } )
+			.on( 'change', value => this.hemisphereLight.intensity = value );
 		appearance.addInput( this, 'exposure', { min: 0.5, max: 2, step: 0.05 } )
 			.on( 'change', value => this.renderer.toneMappingExposure = value );
 		appearance.addInput( this, 'meshColor' ).on( 'change', value => this.setMeshColor( value ) );

@@ -119,6 +119,10 @@ converts the source CRS and returns altitude in metres relative to the map's
 elevation datum. The adapter projects the returned coordinates to Mercator once
 per dataset. Pan, pitch and zoom update the map transform each frame.
 
+The map viewers use fixed ambient and hemisphere lighting in the local
+east/up/south frame. A host that needs its own lights can set them up in its
+viewer subclass's `onSceneReady()`.
+
 Use `viewer.setData(dataset)` to replace the model and `viewer.setData(null)`
 to clear it. Use `viewer.cityLayer` for LoD and appearance controls.
 `fitToData()` frames the current data. The viewer automatically fits the first
