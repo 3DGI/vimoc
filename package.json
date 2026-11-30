@@ -1,0 +1,53 @@
+{
+  "name": "vimoc",
+  "version": "0.1.0",
+  "description": "TypeScript modules for reading, colouring, and rendering CityJSON",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "files": [
+    "src/**/*.ts",
+    "!src/**/*.test.ts"
+  ],
+  "exports": {
+    "./cityjson-core": "./src/cityjson-core/index.ts",
+    "./cityjson-core/attributes": "./src/cityjson-core/attributes.ts",
+    "./cityjson-core/buffers": "./src/cityjson-core/buffers.ts",
+    "./cityjson-core/extents": "./src/cityjson-core/extents.ts",
+    "./cityjson-core/geometry": "./src/cityjson-core/geometry.ts",
+    "./cityjson-core/identity": "./src/cityjson-core/identity.ts",
+    "./cityjson-core/io": "./src/cityjson-core/io.ts",
+    "./cityjson-core/parse": "./src/cityjson-core/parse.ts",
+    "./cityjson-core/performance": "./src/cityjson-core/performance.ts",
+    "./cityjson-core/source-types": "./src/cityjson-core/source-types.ts",
+    "./cityjson-core/types": "./src/cityjson-core/types.ts",
+    "./colors": "./src/colors/index.ts",
+    "./colors/analysis": "./src/colors/analysis.ts",
+    "./colors/error-palette": "./src/colors/error-palette.ts",
+    "./colors/palettes": "./src/colors/palettes.ts",
+    "./colors/semantic-surface-colors": "./src/colors/semantic-surface-colors.ts",
+    "./colors/types": "./src/colors/types.ts",
+    "./cj-three": "./src/cj-three/index.ts",
+    "./cj-three/geometry": "./src/cj-three/geometry.ts",
+    "./cj-three/layer": "./src/cj-three/layer.ts",
+    "./cj-three/materials": "./src/cj-three/materials.ts",
+    "./cj-three/scene": "./src/cj-three/scene.ts",
+    "./cj-three/types": "./src/cj-three/types.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "three": "^0.181.2"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/three": "^0.181.0",
+    "three": "^0.181.2",
+    "typescript": "~5.9.3"
+  }
+}
