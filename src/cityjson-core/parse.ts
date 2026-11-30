@@ -1,5 +1,6 @@
 import { buildPackedPolygons, uniqueIndices } from './buffers'
 import { calculateCombinedExtent, calculateGeometryExtent, extentCenter, readGeographicalExtent } from './extents'
+import { normalizeObjectHeights } from './height'
 import { getDatasetCrs, readReferenceSystem, reprojectGeometry } from './reproject'
 import type { CityJsonReprojection } from './reproject'
 import { measurePerformance, nowPerformance, recordPerformanceMeasure } from './performance'
@@ -11,6 +12,8 @@ const featureLabelCollator = new Intl.Collator(undefined, { numeric: true })
 export type CityJsonParseOptions = {
   kind?: 'auto' | 'document' | 'sequence'
   reprojection?: CityJsonReprojection
+  /** Place each object's base at zero using its elevation attribute or geometry. */
+  normalizeObjectHeights?: boolean
   onFeature?: (feature: ViewerFeature, objects: Record<string, CityJsonObject>, header: CityJsonHeader) => ViewerFeature
   onDataset?: (dataset: ViewerDataset, header: CityJsonHeader) => ViewerDataset
   objectAttributes?: (object: CityJsonObject) => Record<string, unknown>
@@ -462,6 +465,17 @@ function createViewerFeature({
   const objects = createViewerObjects(cityObjects, options, remap)
   if (!objects.some(object => object.geometries.length > 0)) {
     return null
+  }
+
+  if (options.normalizeObjectHeights) {
+    vertices = normalizeObjectHeights(vertices, objects)
+    if (!options.reprojection) {
+      for (const object of objects) {
+        if (object.geographicalExtent) {
+          object.geographicalExtent = calculateGeometryExtent(vertices, [object]) ?? undefined
+        }
+      }
+    }
   }
 
   const projected = options.reprojection

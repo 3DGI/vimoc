@@ -126,3 +126,61 @@ test('reprojection updates object bounds and validation locations and preserves 
   expect(feature.errors[0].location).toEqual([100000, 400000, 0])
   expect(vertexAt(feature.vertices, 0)).toEqual([100000, 400000, 0])
 })
+
+test('places individual object bases at zero for documents and sequences', () => {
+  const header = {
+    type: 'CityJSON', version: '2.0',
+    transform: { scale: [1, 1, 0.5], translate: [0, 0, 10] },
+  }
+  const vertices = [[0, 0, 10], [4, 0, 14], [0, 4, 6], [4, 4, 24]]
+  const surface = (boundary: number[], type: string = 'WallSurface') => ({
+    type: 'MultiSurface', lod: '2', boundaries: [[boundary]],
+    semantics: { surfaces: [{ type }], values: [0] },
+  })
+  const CityObjects = {
+    building: { type: 'Building', children: ['ground', 'lowest', 'sameBase'],
+      geometry: [surface([0, 1, 2], 'GroundSurface')],
+      geographicalExtent: [0, 0, 13, 4, 4, 17],
+      attributes: { '+ground-elevation': 12 },
+    },
+    ground: { type: 'BuildingPart', parents: ['building'],
+      geometry: [surface([0, 1, 3], 'GroundSurface'), surface([0, 1, 2])],
+    },
+    lowest: { type: 'BuildingPart', parents: ['building'],
+      geometry: [surface([0, 2, 3])],
+    },
+    sameBase: { type: 'BuildingPart', parents: ['building'],
+      geometry: [surface([0, 1, 3])], attributes: { '+ground-elevation': 15 },
+    },
+  }
+  const source = JSON.stringify({ ...header, CityObjects, vertices })
+  const sequence = [JSON.stringify(header), JSON.stringify({
+    type: 'CityJSONFeature', id: 'building', CityObjects, vertices,
+  })].join('\n')
+
+  for (const text of [source, sequence]) {
+    const [feature] = parseCityJson(text, 'sample', { normalizeObjectHeights: true }).features
+    const objects = new Map(feature.objects.map(object => [object.id, object]))
+    const building = objects.get('building')!
+    const ground = objects.get('ground')!
+    const lowest = objects.get('lowest')!
+    const sameBase = objects.get('sameBase')!
+    const heights = (object: typeof building, geometry = 0) =>
+      Array.from(object.geometries[geometry].polygons.indices, index => vertexAt(feature.vertices, index)?.[2])
+    expect(heights(building)).toEqual([3, 5, 1])
+    expect(heights(ground)).toEqual([0, 2, 7])
+    expect(heights(ground, 1)).toEqual([0, 2, -2])
+    expect(heights(lowest)).toEqual([2, 0, 9])
+    expect(sameBase.geometries[0].polygons.indices).toEqual(ground.geometries[0].polygons.indices)
+    expect(feature.vertices.length / 3).toBe(10)
+    expect(feature.extent).toEqual([0, 0, -2, 4, 4, 9])
+    expect(building.geographicalExtent).toEqual([0, 0, 1, 4, 4, 5])
+    expect(building.attributes['+ground-elevation']).toBe(12)
+    expect(vertexAt(parseCityJson(text, 'sample').features[0].vertices, 0)).toEqual([0, 0, 15])
+  }
+
+  const single = parseCityJson(JSON.stringify({ ...header, vertices, CityObjects: {
+    building: { type: 'Building', geometry: [surface([0, 1, 2])], attributes: { '+ground-elevation': 0 } },
+  } }), 'sample', { normalizeObjectHeights: true })
+  expect(single.extent).toEqual([0, 0, 13, 4, 4, 17])
+})
