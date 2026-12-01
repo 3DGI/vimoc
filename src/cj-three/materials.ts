@@ -5,6 +5,7 @@ import type { ViewerDataset, ViewerSemanticSurface, ViewerValidationError } from
 import { errorColor } from '../colors/error-palette'
 import { semanticSurfaceColor } from '../colors/semantic-surface-colors'
 import type { LayerAttributeColorState } from '../colors/types'
+import { createAttributeColorRamp } from './color-ramp'
 import type { AttributeColorSharedUniforms, AttributeColorUniforms, BatchColorMode, LayerState, NormalColorUniforms, SelectionTintUniforms, SemanticSurfaceSharedUniforms, Theme, ViewerAppearanceMode } from './types'
 
 export const OBJECT_TYPE_COLORS: Record<Theme, Record<string, string>> = {
@@ -87,7 +88,7 @@ export const FALLBACK_OBJECT_TYPE_COLORS: Record<Theme, readonly string[]> = {
   dark: ['#7f8b97', '#827b72', '#788a67', '#728b98', '#887c93'],
 }
 
-export const ATTRIBUTE_COLOR_STOP_COUNT = 10
+export { ATTRIBUTE_COLOR_STOP_COUNT, syncAttributeColorStops } from './color-ramp'
 export const SEMANTIC_SURFACE_COLOR_SLOT_COUNT = 64
 export const SELECTION_TINT_COLOR = '#7ee7e7'
 export const SELECTION_TINT_STRENGTH = 0.18
@@ -319,7 +320,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
     shader.uniforms.uAttributeColorDirect = sharedUniforms.direct
     shader.uniforms.uAttributeColorMin = sharedUniforms.min
     shader.uniforms.uAttributeColorMax = sharedUniforms.max
-    shader.uniforms.uAttributeColorStops = sharedUniforms.colors
+    shader.uniforms.uAttributeColorRamp = sharedUniforms.ramp.uniform
     shader.uniforms.uAttributeColorMissing = sharedUniforms.missingColor
     shader.uniforms.uAttributeColorValueMap = sharedUniforms.valueMap
     shader.uniforms.uAttributeColorValueMapSize = sharedUniforms.valueMapSize
@@ -348,7 +349,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
       uniform float uAttributeColorDirect;
       uniform float uAttributeColorMin;
       uniform float uAttributeColorMax;
-      uniform vec3 uAttributeColorStops[${ATTRIBUTE_COLOR_STOP_COUNT}];
+      uniform sampler2D uAttributeColorRamp;
       uniform vec3 uAttributeColorMissing;
       uniform sampler2D uAttributeColorValueMap;
       uniform vec2 uAttributeColorValueMapSize;
@@ -381,15 +382,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
           float attributeValue = attributeValueSample.r;
           float attributeRange = max(uAttributeColorMax - uAttributeColorMin, 0.000001);
           float attributeT = clamp((attributeValue - uAttributeColorMin) / attributeRange, 0.0, 1.0);
-          float attributeMapPosition = attributeT * float(${ATTRIBUTE_COLOR_STOP_COUNT - 1});
-          float attributeStopFloor = min(floor(attributeMapPosition), float(${ATTRIBUTE_COLOR_STOP_COUNT - 2}));
-          int attributeStopIndex = int(attributeStopFloor);
-          float attributeMix = attributeMapPosition - attributeStopFloor;
-          diffuseColor.rgb = mix(
-            uAttributeColorStops[attributeStopIndex],
-            uAttributeColorStops[attributeStopIndex + 1],
-            attributeMix
-          );
+          diffuseColor.rgb = texture2D(uAttributeColorRamp, vec2(attributeT, 0.5)).rgb;
         }
         if (distance(attributeInstanceTint, vec3(1.0)) > 0.001) {
           diffuseColor.rgb = mix(diffuseColor.rgb, attributeInstanceTint, 0.42);
@@ -404,7 +397,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
       `,
     )
   }
-  material.customProgramCacheKey = () => `batched-attribute-texture-selection-v3-${surface}`
+  material.customProgramCacheKey = () => `batched-attribute-texture-selection-v4-${surface}`
   material.needsUpdate = true
 }
 
@@ -468,9 +461,7 @@ export function createAttributeColorSharedUniforms(): AttributeColorSharedUnifor
     direct: { value: 0 },
     min: { value: 0 },
     max: { value: 1 },
-    colors: {
-      value: Array.from({ length: ATTRIBUTE_COLOR_STOP_COUNT }, () => new THREE.Color('#440154')),
-    },
+    ramp: createAttributeColorRamp(),
     missingColor: { value: new THREE.Color('#94a3b8') },
     valueMap: { value: valueMap },
     valueMapSize: { value: new THREE.Vector2(1, 1) },
@@ -597,6 +588,7 @@ export function syncAttributeColorSharedUniforms(
   uniforms: AttributeColorSharedUniforms,
   attributeColor: LayerAttributeColorState | null,
 ) {
+  uniforms.ramp.setBand(null)
   uniforms.enabled.value = attributeColor ? 1 : 0
   if (!attributeColor) {
     return
@@ -605,7 +597,7 @@ export function syncAttributeColorSharedUniforms(
   uniforms.min.value = attributeColor.domainMin
   uniforms.max.value = attributeColor.domainMax
   uniforms.direct.value = attributeColor.mode === 'direct' ? 1 : 0
-  syncAttributeColorStops(uniforms.colors.value, attributeColor.colors)
+  if (attributeColor.mode === 'continuous') uniforms.ramp.setColors(attributeColor.colors)
   uniforms.missingColor.value.set(attributeColor.missingColor)
 }
 
@@ -636,7 +628,7 @@ export function ensureAttributeColorUniforms(
     shader.uniforms.uAttributeColorDirectColor = uniforms.directColor
     shader.uniforms.uAttributeColorMin = sharedUniforms.min
     shader.uniforms.uAttributeColorMax = sharedUniforms.max
-    shader.uniforms.uAttributeColorStops = sharedUniforms.colors
+    shader.uniforms.uAttributeColorRamp = sharedUniforms.ramp.uniform
     shader.uniforms.uAttributeColorMissing = sharedUniforms.missingColor
     shader.uniforms.uSelectionTint = uniforms.selectionTint
     shader.uniforms.uSelectionTintStrength = uniforms.selectionTintStrength
@@ -651,7 +643,7 @@ export function ensureAttributeColorUniforms(
       uniform vec3 uAttributeColorDirectColor;
       uniform float uAttributeColorMin;
       uniform float uAttributeColorMax;
-      uniform vec3 uAttributeColorStops[${ATTRIBUTE_COLOR_STOP_COUNT}];
+      uniform sampler2D uAttributeColorRamp;
       uniform vec3 uAttributeColorMissing;
       uniform vec3 uSelectionTint;
       uniform float uSelectionTintStrength;
@@ -672,15 +664,7 @@ export function ensureAttributeColorUniforms(
         } else {
           float attributeRange = max(uAttributeColorMax - uAttributeColorMin, 0.000001);
           float attributeT = clamp((uAttributeColorValue - uAttributeColorMin) / attributeRange, 0.0, 1.0);
-          float attributeMapPosition = attributeT * float(${ATTRIBUTE_COLOR_STOP_COUNT - 1});
-          float attributeStopFloor = min(floor(attributeMapPosition), float(${ATTRIBUTE_COLOR_STOP_COUNT - 2}));
-          int attributeStopIndex = int(attributeStopFloor);
-          float attributeMix = attributeMapPosition - attributeStopFloor;
-          diffuseColor.rgb = mix(
-            uAttributeColorStops[attributeStopIndex],
-            uAttributeColorStops[attributeStopIndex + 1],
-            attributeMix
-          );
+          diffuseColor.rgb = texture2D(uAttributeColorRamp, vec2(attributeT, 0.5)).rgb;
         }
       }
       if (uSelectionTintStrength > 0.0) {
@@ -708,16 +692,9 @@ export function ensureAttributeColorUniforms(
       `,
     )
   }
-  material.customProgramCacheKey = () => 'attribute-color-v6-selection-face-tint'
+  material.customProgramCacheKey = () => 'attribute-color-v7-selection-face-tint'
   material.needsUpdate = true
   return uniforms
-}
-
-export function syncAttributeColorStops(target: THREE.Color[], colors: readonly string[]) {
-  const fallback = colors[0] ?? '#440154'
-  for (let index = 0; index < ATTRIBUTE_COLOR_STOP_COUNT; index += 1) {
-    target[index]?.set(colors[index] ?? fallback)
-  }
 }
 
 export function baseColorForType(objectType: string, theme: Theme) {

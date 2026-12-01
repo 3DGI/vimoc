@@ -1,6 +1,7 @@
 import type * as THREE from 'three'
 import type { Vec3 } from '../cityjson-core/types'
 import type { LayerAttributeColorState } from '../colors/types'
+import type { createAttributeColorRamp } from './color-ramp'
 
 export type ViewerAppearanceMode = 'regular' | 'normal' | 'semantic' | 'colormap'
 export type ViewerPickingMode = 'none' | 'object' | 'face' | 'vertex'
@@ -61,7 +62,7 @@ export type AttributeColorSharedUniforms = {
   direct: { value: number }
   min: { value: number }
   max: { value: number }
-  colors: { value: THREE.Color[] }
+  ramp: ReturnType<typeof createAttributeColorRamp>
   missingColor: { value: THREE.Color }
   valueMap: { value: THREE.DataTexture }
   valueMapSize: { value: THREE.Vector2 }

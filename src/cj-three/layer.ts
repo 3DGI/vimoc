@@ -3,6 +3,7 @@ import type { Vec3, ViewerDataset, ViewerGeometryDisplayMode } from '../cityjson
 import type { LayerAttributeColorState } from '../colors/types'
 import { getGeometryDisplayModeKey } from '../cityjson-core/geometry'
 import { viewerObjectKey } from '../cityjson-core/identity'
+import type { AttributeColorBand } from './color-ramp'
 import { createAttributeColorSharedUniforms, syncAttributeColorSharedUniforms, createNormalColorUniforms, createSelectionTintUniforms, createSemanticSurfaceSharedUniforms } from './materials'
 import type { SceneBuildOptions } from './scene'
 import { clearLayerGeometry, rebuildFeatureGeometry, rebuildScene, resolveBatchedObjectColor, resolveObjectHit, syncRuntimeAttributeColor } from './scene'
@@ -28,6 +29,7 @@ export function createLayerState(options: { theme?: Theme; appearanceMode?: View
 /** Does not schedule a frame: the host owns rendering and any preview throttling. */
 export function previewColorDomain(state: LayerState, domain: { min: number; max: number }) {
   if (state.attributeColor?.mode !== 'continuous' || !Number.isFinite(domain.min) || !Number.isFinite(domain.max)) return false
+  state.attributeColorSharedUniforms.ramp.setBand(null)
   state.attributeColorSharedUniforms.min.value = domain.min
   state.attributeColorSharedUniforms.max.value = domain.max
   return true
@@ -75,6 +77,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
       assertActive()
       dataset = data && options.origin ? { ...data, center: [...options.origin] } : data
       selectedKey = null
+      state.attributeColorSharedUniforms.ramp.setBand(null)
       if (!dataset) clearLayerGeometry(state)
       rebuild()
     },
@@ -115,6 +118,23 @@ export function createCityLayer(options: CityLayerOptions = {}) {
     previewColorDomain(domain: { min: number; max: number }) {
       assertActive(); if (previewColorDomain(state, domain)) changed()
     },
+    /** Temporarily invert a band of attribute values in the continuous ramp. */
+    previewColorMapBand(band: AttributeColorBand | null) {
+      assertActive()
+      const { ramp, min, max } = state.attributeColorSharedUniforms
+      if (!band) {
+        if (ramp.setBand(null)) changed()
+        return
+      }
+      if (state.attributeColor?.mode !== 'continuous' ||
+        !Number.isFinite(band.min) || !Number.isFinite(band.max) || band.min > band.max) return
+
+      const span = Math.max(max.value - min.value, 0.000001)
+      if (ramp.setBand({
+        min: THREE.MathUtils.clamp((band.min - min.value) / span, 0, 1),
+        max: THREE.MathUtils.clamp((band.max - min.value) / span, 0, 1),
+      })) changed()
+    },
     /** Refresh a committed model change; editing and undo remain host responsibilities. */
     updateFeature(featureId: string, changedVertexIndex?: number) {
       assertActive()
@@ -145,6 +165,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
       if (disposed) return
       clearLayerGeometry(state)
       state.attributeColorSharedUniforms.valueMap.value.dispose()
+      state.attributeColorSharedUniforms.ramp.uniform.value.dispose()
       state.rootGroup.removeFromParent()
       dataset = null
       disposed = true

@@ -66,6 +66,44 @@ describe('Three.js geometry and layer', () => {
     right.attributeColorSharedUniforms.valueMap.value.dispose()
   })
 
+  test('hover inverts only the active ramp texels and reuses the material', () => {
+    const onChange = spyOn({ render() {} }, 'render')
+    const layer = createCityLayer({ onChange })
+    layer.setData(dataset())
+    layer.setAttributeColors({ ...colors, colors: ['#336699'] })
+    const batch = layer.group.children[0] as THREE.BatchedMesh
+    const material = batch.material as THREE.Material
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <color_fragment>' } as Parameters<THREE.Material['onBeforeCompile']>[0]
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    expect(shader.fragmentShader).toContain('texture2D(uAttributeColorRamp')
+    const texture = shader.uniforms.uAttributeColorRamp.value as THREE.DataTexture
+    const { data: pixels, width } = texture.image
+    const original = pixels.slice()
+    const sample = (value: number) => new THREE.Color().fromArray(pixels, Math.floor(value * width) * 4).getHexString()
+
+    onChange.mockClear()
+    layer.previewColorMapBand({ min: 3.9, max: 4.1 })
+    expect(sample(0.4)).toBe('cc9966')
+    expect(sample(0.6)).toBe('336699')
+    layer.previewColorMapBand({ min: 3.9, max: 4.1 })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    layer.previewColorMapBand({ min: 5.9, max: 6.1 })
+    expect(sample(0.4)).toBe('336699')
+    expect(sample(0.6)).toBe('cc9966')
+    layer.previewColorMapBand(null)
+    expect(pixels).toEqual(original)
+    expect(layer.group.children[0]).toBe(batch)
+    expect(batch.material).toBe(material)
+
+    layer.previewColorMapBand({ min: 3.9, max: 4.1 })
+    layer.previewColorDomain({ min: 1, max: 9 })
+    expect(pixels).toEqual(original)
+    let disposals = 0
+    texture.addEventListener('dispose', () => disposals++)
+    layer.dispose()
+    expect(disposals).toBe(1)
+  })
+
   test('disposal releases owned geometry, detaches the layer and is idempotent', () => {
     const scene = new THREE.Scene(), layer = createCityLayer()
     scene.add(layer.group)

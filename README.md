@@ -67,7 +67,9 @@ host scene's coordinate system.
 
 Use `setGeometryDisplayMode`, `setAppearance`, `setTheme`, and `setAttributeColors`
 to change presentation. `previewColorDomain({ min, max })` updates colour
-uniforms for that layer. Use `setSelectedObject(hit)` to highlight a picked object.
+uniforms for that layer. Use `previewColorMapBand({ min, max })` with attribute
+values to invert a band in the continuous colour texture. Pass `null` to restore
+the ramp. Use `setSelectedObject(hit)` to highlight a picked object.
 Call `updateFeature(featureId)` after changing a feature
 in the host's dataset.
 
