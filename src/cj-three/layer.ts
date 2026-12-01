@@ -124,7 +124,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
     previewColorDomain(domain: { min: number; max: number }) {
       assertActive(); if (previewColorDomain(state, domain)) changed()
     },
-    /** Temporarily invert a band of attribute values in the continuous ramp. */
+    /** Mute the ramp outside the band with the configured missing color. */
     previewColorMapBand(band: AttributeColorBand | null) {
       assertActive()
       const { ramp, min, max } = state.attributeColorSharedUniforms

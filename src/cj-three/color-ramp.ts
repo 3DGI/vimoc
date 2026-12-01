@@ -13,7 +13,7 @@ export function syncAttributeColorStops(target: Color[], colors: readonly string
   }
 }
 
-export function createAttributeColorRamp() {
+export function createAttributeColorRamp(missingColor: Color) {
   const original = new Float32Array(rampWidth * channels)
   const pixels = new Float32Array(original.length)
   const texture = new DataTexture(pixels, rampWidth, 1, RGBAFormat, FloatType)
@@ -49,18 +49,14 @@ export function createAttributeColorRamp() {
     }
     if (band?.first === next?.first && band?.last === next?.last) return false
 
-    if (band) {
-      const offset = band.first * channels
-      pixels.set(original.subarray(offset, (band.last + 1) * channels), offset)
-    }
     if (next) {
-      for (let index = next.first; index <= next.last; index++) {
-        const offset = index * channels
-        // Invert the displayed sRGB color, then return to the shader's linear space.
-        sample.fromArray(original, offset).convertLinearToSRGB()
-        sample.setRGB(1 - sample.r, 1 - sample.g, 1 - sample.b).convertSRGBToLinear()
-        sample.toArray(pixels, offset)
+      for (let offset = 0; offset < pixels.length; offset += channels) {
+        missingColor.toArray(pixels, offset)
       }
+      const offset = next.first * channels
+      pixels.set(original.subarray(offset, (next.last + 1) * channels), offset)
+    } else {
+      pixels.set(original)
     }
     band = next
     texture.needsUpdate = true

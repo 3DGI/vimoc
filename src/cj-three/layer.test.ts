@@ -66,7 +66,7 @@ describe('Three.js geometry and layer', () => {
     right.attributeColorSharedUniforms.valueMap.value.dispose()
   })
 
-  test('hover inverts only the active ramp texels and reuses the material', () => {
+  test('hover preserves the active ramp colors and uses the missing color outside the band', () => {
     const onChange = spyOn({ render() {} }, 'render')
     const layer = createCityLayer({ onChange })
     layer.setData(dataset())
@@ -83,13 +83,14 @@ describe('Three.js geometry and layer', () => {
 
     onChange.mockClear()
     layer.previewColorMapBand({ min: 3.9, max: 4.1 })
-    expect(sample(0.4)).toBe('cc9966')
-    expect(sample(0.6)).toBe('336699')
+    expect(sample(0.4)).toBe('336699')
+    expect(sample(0.6)).toBe('aaaaaa')
     layer.previewColorMapBand({ min: 3.9, max: 4.1 })
     expect(onChange).toHaveBeenCalledTimes(1)
     layer.previewColorMapBand({ min: 5.9, max: 6.1 })
-    expect(sample(0.4)).toBe('336699')
-    expect(sample(0.6)).toBe('cc9966')
+    expect(sample(0.4)).toBe('aaaaaa')
+    expect(sample(0.6)).toBe('336699')
+    expect(shader.uniforms.uAttributeColorMissing.value.getHexString()).toBe('aaaaaa')
     layer.previewColorMapBand(null)
     expect(pixels).toEqual(original)
     expect(layer.group.children[0]).toBe(batch)

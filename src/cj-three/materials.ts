@@ -455,14 +455,15 @@ export function createAttributeColorSharedUniforms(): AttributeColorSharedUnifor
   valueMap.wrapT = THREE.ClampToEdgeWrapping
   valueMap.generateMipmaps = false
   valueMap.needsUpdate = true
+  const missingColor = { value: new THREE.Color('#94a3b8') }
 
   return {
     enabled: { value: 0 },
     direct: { value: 0 },
     min: { value: 0 },
     max: { value: 1 },
-    ramp: createAttributeColorRamp(),
-    missingColor: { value: new THREE.Color('#94a3b8') },
+    ramp: createAttributeColorRamp(missingColor.value),
+    missingColor,
     valueMap: { value: valueMap },
     valueMapSize: { value: new THREE.Vector2(1, 1) },
   }
