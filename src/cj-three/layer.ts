@@ -102,7 +102,13 @@ export function createCityLayer(options: CityLayerOptions = {}) {
     },
     setAttributeColors(colors: LayerAttributeColorState | null) {
       assertActive()
-      if ((state.attributeColor?.scope === 'surface') !== (colors?.scope === 'surface')) {
+      // Validation meshes use geometry groups. Surface colors use batched geometry,
+      // while clearing surface colors restores validation groups.
+      const needsValidationGeometryChange = colors?.scope === 'surface'
+        ? state.meshesByRenderKey.size > 0
+        : state.attributeColor?.scope === 'surface' && !colors &&
+          state.appearanceMode === 'regular' && dataset?.features.some(feature => feature.errors.length > 0)
+      if (needsValidationGeometryChange) {
         state.attributeColor = colors
         syncAttributeColorSharedUniforms(state.attributeColorSharedUniforms, colors)
         rebuild()

@@ -188,7 +188,7 @@ test('native buffers match array input for holes, concave/closed/non-planar face
   }
 })
 
-test('surface colors follow semantic references across faces, geometries and palette changes', () => {
+test('switching attribute scopes reuses geometry and updates the color lookup', () => {
   const shape = {
     type: 'MultiSurface', lod: '2', boundaries: [[[0, 1, 2]], [[0, 2, 3]], [[0, 1, 3]], [[1, 2, 3]]],
     semantics: { surfaces: [{ type: 'RoofSurface', pitch: 0 }, { type: 'RoofSurface', pitch: 30 }], values: [1, null, 0, 1] },
@@ -203,11 +203,21 @@ test('surface colors follow semantic references across faces, geometries and pal
 
   const layer = createCityLayer()
   layer.setData(data)
+  const batch = layer.group.children[0] as THREE.BatchedMesh
+  const geometry = batch.geometry
+  const ids = geometry.getAttribute('shaderSurfaceId')
+  expect([0, 3, 6, 9, 12].map(i => ids.getX(i))).toEqual([1, 0, 2, 1, 3])
+  const directColors: ViewerAttributeColorState = {
+    ...colors, mode: 'direct', directColorsByObjectKey: { 'building::building': '#ff0000' },
+  }
+  const instanceColor = new THREE.Color()
+  layer.setAttributeColors(directColors)
+  expect(batch.getColorAt(0, instanceColor).getHexString()).toBe('ff0000')
+
   const surfaceColors = { ...colors, scope: 'surface' as const, valuesBySurfaceKey: Object.fromEntries(entries) as Record<string, number> }
   layer.setAttributeColors(surfaceColors)
-  const batch = layer.group.children[0] as THREE.BatchedMesh
-  const ids = batch.geometry.getAttribute('shaderSurfaceId')
-  expect([0, 3, 6, 9, 12].map(i => ids.getX(i))).toEqual([1, 0, 2, 1, 3])
+  expect(layer.group.children[0]).toBe(batch)
+  expect(batch.getColorAt(0, instanceColor).getHexString()).toBe('ffffff')
   const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<THREE.Material['onBeforeCompile']>[0]
   ;(batch.material as THREE.Material).onBeforeCompile(shader, {} as THREE.WebGLRenderer)
   const texture = shader.uniforms.uAttributeColorValueMap
@@ -216,8 +226,33 @@ test('surface colors follow semantic references across faces, geometries and pal
   expect(layer.group.children[0]).toBe(batch)
   expect([...texture.value.image.data.slice(0, 12)]).toEqual([0,0,0,0, 1,0,1,1, 0,0,0,0])
   layer.setAttributeColors(colors)
-  const objectBatch = layer.group.children[0] as THREE.BatchedMesh
-  expect(objectBatch.geometry.hasAttribute('shaderSurfaceId')).toBe(false)
-  expect((objectBatch.material as THREE.Material).userData.batchColorMode).toBe('continuous-attribute')
+  expect(layer.group.children[0]).toBe(batch)
+  expect([...texture.value.image.data.slice(0, 8)]).toEqual([0,0,0,0, 4,0,0,1])
+  expect((batch.material as THREE.Material).userData.batchColorMode).toBe('continuous-attribute')
+
+  layer.setAttributeColors(surfaceColors)
+  expect([...texture.value.image.data.slice(0, 12)]).toEqual([0,0,0,0, 30,0,0,1, 0,0,0,1])
+  layer.setAttributeColors(directColors)
+  expect(batch.getColorAt(0, instanceColor).getHexString()).toBe('ff0000')
+  layer.setAttributeColors(surfaceColors)
+  layer.setAttributeColors(null)
+  expect(batch.getColorAt(0, instanceColor).getHexString()).not.toBe('ffffff')
+  expect(layer.group.children[0]).toBe(batch)
+  expect(batch.geometry).toBe(geometry)
+  expect(geometry.getAttribute('shaderSurfaceId')).toBe(ids)
+  layer.dispose()
+})
+
+test('clearing surface colors restores validation groups', () => {
+  const data = dataset()
+  data.features[0].errors = [{ code: 203, description: 'test', id: '', info: '', cityObjectId: 'building', geometryIndex: 0, shellIndex: null, faceIndex: 0, ringIndex: null, vertexIndex: null, location: null }]
+  const layer = createCityLayer()
+  layer.setData(data)
+  expect((layer.group.children[0] as THREE.Mesh).geometry.groups.length).toBeGreaterThan(0)
+  layer.setAttributeColors({ ...colors, scope: 'surface', valuesBySurfaceKey: {} })
+  expect(layer.group.children[0]).toBeInstanceOf(THREE.BatchedMesh)
+  layer.setAttributeColors(null)
+  expect(layer.group.children[0]).toBeInstanceOf(THREE.Mesh)
+  expect((layer.group.children[0] as THREE.Mesh).geometry.groups.length).toBeGreaterThan(0)
   layer.dispose()
 })

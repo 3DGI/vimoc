@@ -197,21 +197,19 @@ export function applyBatchGeometryAttributes(
     runtime.semanticSurfaceTypeIds,
   )
 
-  if (runtime.attributeColor?.scope === 'surface') {
-    const ids = new Float32Array(vertexCount)
-    blueprint.polygonTriangleIndices.forEach((vertices, faceIndex) => {
-      const surface = objectGeometry.semanticSurfaces[faceIndex]
-      if (!surface) return
-      const key = viewerSurfaceKey(objectKey, objectGeometry.index, surface.surfaceIndex)
-      const id = runtime.shaderSurfaceIds.get(key) ?? runtime.shaderSurfaceIds.size + 1
-      runtime.shaderSurfaceIds.set(key, id)
-      for (const vertex of vertices) ids[vertex] = id
-    })
-    geometry.setAttribute('shaderSurfaceId', new THREE.BufferAttribute(ids, 1))
-  }
+  const shaderSurfaceIds = new Float32Array(vertexCount)
+  blueprint.polygonTriangleIndices.forEach((vertices, faceIndex) => {
+    const surface = objectGeometry.semanticSurfaces[faceIndex]
+    if (!surface) return
+    const key = viewerSurfaceKey(objectKey, objectGeometry.index, surface.surfaceIndex)
+    const id = runtime.shaderSurfaceIds.get(key) ?? runtime.shaderSurfaceIds.size + 1
+    runtime.shaderSurfaceIds.set(key, id)
+    for (const vertex of vertices) shaderSurfaceIds[vertex] = id
+  })
 
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   geometry.setAttribute('shaderObjectId', new THREE.BufferAttribute(shaderObjectIds, 1))
+  geometry.setAttribute('shaderSurfaceId', new THREE.BufferAttribute(shaderSurfaceIds, 1))
   geometry.setAttribute('semanticSurfaceTypeId', new THREE.BufferAttribute(semanticSurfaceTypeIds, 1))
   setSelectionFaceIndexAttribute(geometry, blueprint)
 }
@@ -539,33 +537,34 @@ export function syncRuntimeAttributeColor(
   attributeColor: LayerAttributeColorState | null,
 ) {
   const previousAttributeColor = runtime.attributeColor
+  const previousBatchMode = getBatchColorMode(runtime)
+  runtime.attributeColor = attributeColor
+  syncAttributeColorSharedUniforms(runtime.attributeColorSharedUniforms, attributeColor)
+  if (previousBatchMode !== getBatchColorMode(runtime)) syncBatchMaterials(runtime)
+
   if (attributeColor?.scope === 'surface') {
-    runtime.attributeColor = attributeColor
-    syncAttributeColorSharedUniforms(runtime.attributeColorSharedUniforms, attributeColor)
-    if (previousAttributeColor?.scope !== 'surface' || previousAttributeColor.mode !== attributeColor.mode ||
+    const enteredSurfaceScope = previousAttributeColor?.scope !== 'surface'
+    if (enteredSurfaceScope) runtime.preparedAttributeColorValuesByObjectKey = null
+    if (enteredSurfaceScope || previousAttributeColor.mode !== attributeColor.mode ||
       previousAttributeColor.valuesBySurfaceKey !== attributeColor.valuesBySurfaceKey ||
       previousAttributeColor.directColorsBySurfaceKey !== attributeColor.directColorsBySurfaceKey) {
       syncBatchedAttributeValueTexture(runtime, attributeColor)
     }
-    return { batchColorsChanged: false }
+    return { batchColorsChanged: enteredSurfaceScope && previousAttributeColor?.mode !== 'continuous' }
   }
-  const previousObjectColors = previousAttributeColor?.scope === 'surface' ? null : previousAttributeColor
+  const leftSurfaceScope = previousAttributeColor?.scope === 'surface'
+  const previousObjectColors = leftSurfaceScope ? null : previousAttributeColor
   const previousValuesByObjectKey = previousObjectColors?.valuesByObjectKey ?? null
-  const previousBatchMode = getBatchColorMode(runtime)
   const modeChanged = previousAttributeColor?.mode !== attributeColor?.mode
   const directColorsChanged = attributeColor?.mode === 'direct' && (
     previousObjectColors?.directColorsByObjectKey !== attributeColor.directColorsByObjectKey ||
     previousAttributeColor?.missingColor !== attributeColor.missingColor
   )
-  runtime.attributeColor = attributeColor
-  syncAttributeColorSharedUniforms(runtime.attributeColorSharedUniforms, attributeColor)
-  if (previousBatchMode !== getBatchColorMode(runtime)) syncBatchMaterials(runtime)
-
   if (
-    attributeColor?.mode === 'continuous' &&
+    leftSurfaceScope ||
     (
-      previousAttributeColor?.mode !== 'continuous' ||
-      previousValuesByObjectKey !== attributeColor.valuesByObjectKey
+      attributeColor?.mode === 'continuous' &&
+      (modeChanged || previousValuesByObjectKey !== attributeColor.valuesByObjectKey)
     )
   ) {
     syncBatchedAttributeValueTexture(runtime, attributeColor)
@@ -584,7 +583,9 @@ export function syncRuntimeAttributeColor(
 
   // Continuous values live in the shared texture. Palette/domain changes only
   // touch uniforms; instance colours need updating on mode/direct-colour changes.
-  return { batchColorsChanged: modeChanged || directColorsChanged }
+  return {
+    batchColorsChanged: leftSurfaceScope ? attributeColor?.mode !== 'continuous' : modeChanged || directColorsChanged,
+  }
 }
 
 export function getRenderedGeometryTarget(
@@ -870,16 +871,13 @@ export function resolveBatchedObjectColor(
   record: BatchedObjectRecord,
 ) {
   const attributeColor = runtime.attributeColor
+  if (runtime.appearanceMode === 'semantic') return '#ffffff'
   if (attributeColor?.scope === 'surface') return '#ffffff'
   if (attributeColor) {
     if (attributeColor.mode === 'direct') {
       return attributeColor.directColorsByObjectKey?.[record.key] ?? attributeColor.missingColor
     }
 
-    return '#ffffff'
-  }
-
-  if (runtime.appearanceMode === 'semantic') {
     return '#ffffff'
   }
 
