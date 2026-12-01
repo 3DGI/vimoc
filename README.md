@@ -169,6 +169,14 @@ for `analyzeAttributeValues(key, entries)`. Pass the analysis to
 to change the palette without rescanning the dataset. The colour module also
 accepts keyed values from other data sources.
 
+Use `collectAttributeFields(dataset, mode)` to list object and semantic surface
+fields for a geometry display mode. `collectSurfaceAttributeValues(dataset, key, mode)`
+yields one value per referenced semantic surface, including its type when
+`key` is `"type"`. Pass the resulting colour model to
+`layer.setAttributeColors(attributeColorState(model, "surface", paletteColors))`.
+Faces without a value use the missing colour. Object fields use the same flow
+with `"object"` and can inherit values from parents.
+
 The dataset stores information needed for rendering. Hosts can retain original
 source text with the loader's `onLoad(dataset, text)` callback.
 

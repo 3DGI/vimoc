@@ -4,7 +4,7 @@ import { viewerObjectKey } from '../cityjson-core/identity'
 import type { ViewerDataset, ViewerSemanticSurface, ViewerValidationError } from '../cityjson-core/types'
 import { errorColor } from '../colors/error-palette'
 import { semanticSurfaceColor } from '../colors/semantic-surface-colors'
-import type { ViewerAttributeColorState } from '../colors/types'
+import type { LayerAttributeColorState } from '../colors/types'
 import type { AttributeColorSharedUniforms, AttributeColorUniforms, BatchColorMode, LayerState, NormalColorUniforms, SelectionTintUniforms, SemanticSurfaceSharedUniforms, Theme, ViewerAppearanceMode } from './types'
 
 export const OBJECT_TYPE_COLORS: Record<Theme, Record<string, string>> = {
@@ -112,8 +112,8 @@ export function createBatchMaterial(
   material.userData.batchColorMode = mode
   if (mode === 'semantic') {
     applyBatchedSemanticColoringToMaterial(material, semanticUniforms, selectionUniforms)
-  } else if (mode === 'continuous-attribute') {
-    applyBatchedContinuousAttributeColorToMaterial(material, sharedUniforms, selectionUniforms)
+  } else if (mode === 'continuous-attribute' || mode === 'surface-attribute') {
+    applyBatchedContinuousAttributeColorToMaterial(material, sharedUniforms, selectionUniforms, mode === 'surface-attribute')
   } else {
     applyBatchedSelectionTintToMaterial(material, selectionUniforms)
   }
@@ -142,6 +142,7 @@ export function createMaterial(objectType: string, theme: Theme, semanticMode = 
 }
 
 export function applyAttributeColorToScene(runtime: LayerState) {
+  if (runtime.attributeColor?.scope === 'surface') return
   for (const mesh of runtime.meshesByRenderKey.values()) {
     const featureId = mesh.userData.featureId as string | undefined
     const objectId = mesh.userData.objectId as string | undefined
@@ -166,7 +167,7 @@ export function applyAttributeColorToScene(runtime: LayerState) {
 
 export function applyAttributeColorToMaterial(
   material: THREE.MeshStandardMaterial,
-  attributeColor: ViewerAttributeColorState | null,
+  attributeColor: LayerAttributeColorState | null,
   value: number | null,
   directColor: string | null,
   sharedUniforms: AttributeColorSharedUniforms,
@@ -311,9 +312,11 @@ export function applyBatchedContinuousAttributeColorToMaterial(
   material: THREE.MeshStandardMaterial,
   sharedUniforms: AttributeColorSharedUniforms,
   selectionUniforms: SelectionTintUniforms,
+  surface = false,
 ) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uAttributeColorEnabled = sharedUniforms.enabled
+    shader.uniforms.uAttributeColorDirect = sharedUniforms.direct
     shader.uniforms.uAttributeColorMin = sharedUniforms.min
     shader.uniforms.uAttributeColorMax = sharedUniforms.max
     shader.uniforms.uAttributeColorStops = sharedUniforms.colors
@@ -325,20 +328,24 @@ export function applyBatchedContinuousAttributeColorToMaterial(
     shader.uniforms.uSelectionTintColor = selectionUniforms.color
     shader.uniforms.uSelectionTintStrength = selectionUniforms.strength
     shader.vertexShader = `
+      ${surface ? 'attribute float shaderSurfaceId;' : ''}
       attribute float shaderObjectId;
       attribute float selectionFaceIndex;
+      varying float vAttributeId;
       varying float vShaderObjectId;
       varying float vSelectionFaceIndex;
     ${shader.vertexShader}`.replace(
       '#include <color_vertex>',
       `
       #include <color_vertex>
+      vAttributeId = ${surface ? 'shaderSurfaceId' : 'shaderObjectId'};
       vShaderObjectId = shaderObjectId;
       vSelectionFaceIndex = selectionFaceIndex;
       `,
     )
     shader.fragmentShader = `
       uniform float uAttributeColorEnabled;
+      uniform float uAttributeColorDirect;
       uniform float uAttributeColorMin;
       uniform float uAttributeColorMax;
       uniform vec3 uAttributeColorStops[${ATTRIBUTE_COLOR_STOP_COUNT}];
@@ -349,6 +356,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
       uniform float uSelectionTintFaceIndex;
       uniform vec3 uSelectionTintColor;
       uniform float uSelectionTintStrength;
+      varying float vAttributeId;
       varying float vShaderObjectId;
       varying float vSelectionFaceIndex;
     ${shader.fragmentShader}`.replace(
@@ -357,7 +365,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
       #include <color_fragment>
       vec3 attributeInstanceTint = diffuseColor.rgb;
       if (uAttributeColorEnabled > 0.5) {
-        float attributeObjectId = floor(vShaderObjectId + 0.5);
+        float attributeObjectId = floor(vAttributeId + 0.5);
         vec2 attributeMapUv = (
           vec2(
             mod(attributeObjectId, uAttributeColorValueMapSize.x),
@@ -365,8 +373,10 @@ export function applyBatchedContinuousAttributeColorToMaterial(
           ) + 0.5
         ) / uAttributeColorValueMapSize;
         vec4 attributeValueSample = texture2D(uAttributeColorValueMap, attributeMapUv);
-        if (attributeValueSample.g < 0.5) {
+        if (attributeValueSample.a < 0.5) {
           diffuseColor.rgb = uAttributeColorMissing;
+        } else if (uAttributeColorDirect > 0.5) {
+          diffuseColor.rgb = attributeValueSample.rgb;
         } else {
           float attributeValue = attributeValueSample.r;
           float attributeRange = max(uAttributeColorMax - uAttributeColorMin, 0.000001);
@@ -394,7 +404,7 @@ export function applyBatchedContinuousAttributeColorToMaterial(
       `,
     )
   }
-  material.customProgramCacheKey = () => 'batched-continuous-attribute-texture-selection-v2'
+  material.customProgramCacheKey = () => `batched-attribute-texture-selection-v3-${surface}`
   material.needsUpdate = true
 }
 
@@ -585,7 +595,7 @@ export function semanticSurfaceTypeKey(surfaceType: string) {
 
 export function syncAttributeColorSharedUniforms(
   uniforms: AttributeColorSharedUniforms,
-  attributeColor: ViewerAttributeColorState | null,
+  attributeColor: LayerAttributeColorState | null,
 ) {
   uniforms.enabled.value = attributeColor ? 1 : 0
   if (!attributeColor) {

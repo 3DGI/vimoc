@@ -1,10 +1,10 @@
 import type { VertexInput, IndexArray } from '../cityjson-core/types'
 import * as THREE from 'three'
 import { resolveObjectGeometries } from '../cityjson-core/geometry'
-import { viewerObjectKey } from '../cityjson-core/identity'
+import { viewerObjectKey, viewerSurfaceKey } from '../cityjson-core/identity'
 import { measurePerformance, nowPerformance, recordPerformanceMeasure } from '../cityjson-core/performance'
 import type { Vec3, ViewerCityObject, ViewerDataset, ViewerFeature, ViewerGeometryDisplayMode, ViewerObjectGeometry, ViewerSemanticSurface, ViewerValidationError } from '../cityjson-core/types'
-import type { ViewerAttributeColorState } from '../colors/types'
+import type { LayerAttributeColorState } from '../colors/types'
 import { buildGroupedObjectGeometry, buildObjectGeometryBlueprint, buildUngroupedObjectGeometry } from './geometry'
 import { applyAttributeColorToMaterial, applyAttributeColorToScene, applyNormalColorToMaterial, applySelectionTintToMaterial, baseColorForType, buildMaterialArray, computeFaceErrorGroups, computeFaceSemanticGroups, createBatchMaterial, createErrorMaterial, createMaterial, createSemanticMaterial, getCurrentFaceIndexForSourceFace, getShaderObjectId, semanticSurfaceTypeKey, syncAttributeColorSharedUniforms, syncSemanticSurfaceSharedUniforms } from './materials'
 import type { BatchBuildItem, BatchColorMode, BatchedObjectRecord, LayerState, ObjectGeometryBlueprint, TriangleFaceIndices } from './types'
@@ -33,6 +33,7 @@ export function clearLayerGeometry(state: LayerState) {
   state.meshesByFeatureId.clear()
   state.batchedObjectsByRenderKey.clear()
   state.batchedObjectsByFeatureId.clear()
+  state.shaderSurfaceIds.clear()
   state.batchedMeshes = []
   state.preparedAttributeColorValuesByObjectKey = null
 }
@@ -196,6 +197,19 @@ export function applyBatchGeometryAttributes(
     runtime.semanticSurfaceTypeIds,
   )
 
+  if (runtime.attributeColor?.scope === 'surface') {
+    const ids = new Float32Array(vertexCount)
+    blueprint.polygonTriangleIndices.forEach((vertices, faceIndex) => {
+      const surface = objectGeometry.semanticSurfaces[faceIndex]
+      if (!surface) return
+      const key = viewerSurfaceKey(objectKey, objectGeometry.index, surface.surfaceIndex)
+      const id = runtime.shaderSurfaceIds.get(key) ?? runtime.shaderSurfaceIds.size + 1
+      runtime.shaderSurfaceIds.set(key, id)
+      for (const vertex of vertices) ids[vertex] = id
+    })
+    geometry.setAttribute('shaderSurfaceId', new THREE.BufferAttribute(ids, 1))
+  }
+
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   geometry.setAttribute('shaderObjectId', new THREE.BufferAttribute(shaderObjectIds, 1))
   geometry.setAttribute('semanticSurfaceTypeId', new THREE.BufferAttribute(semanticSurfaceTypeIds, 1))
@@ -257,6 +271,7 @@ export function resolveInitialBatchedObjectColor(runtime: LayerState, item: Batc
   }
 
   const attributeColor = runtime.attributeColor
+  if (attributeColor?.scope === 'surface') return '#ffffff'
   if (attributeColor?.mode === 'direct') {
     return attributeColor.directColorsByObjectKey?.[item.key] ?? attributeColor.missingColor
   }
@@ -489,6 +504,7 @@ export function getBatchColorMode(runtime: LayerState): BatchColorMode {
     return 'semantic'
   }
 
+  if (runtime.attributeColor?.scope === 'surface') return 'surface-attribute'
   if (runtime.attributeColor?.mode === 'continuous') {
     return 'continuous-attribute'
   }
@@ -520,14 +536,25 @@ export function syncBatchMaterials(runtime: LayerState) {
 
 export function syncRuntimeAttributeColor(
   runtime: LayerState,
-  attributeColor: ViewerAttributeColorState | null,
+  attributeColor: LayerAttributeColorState | null,
 ) {
   const previousAttributeColor = runtime.attributeColor
-  const previousValuesByObjectKey = previousAttributeColor?.valuesByObjectKey ?? null
+  if (attributeColor?.scope === 'surface') {
+    runtime.attributeColor = attributeColor
+    syncAttributeColorSharedUniforms(runtime.attributeColorSharedUniforms, attributeColor)
+    if (previousAttributeColor?.scope !== 'surface' || previousAttributeColor.mode !== attributeColor.mode ||
+      previousAttributeColor.valuesBySurfaceKey !== attributeColor.valuesBySurfaceKey ||
+      previousAttributeColor.directColorsBySurfaceKey !== attributeColor.directColorsBySurfaceKey) {
+      syncBatchedAttributeValueTexture(runtime, attributeColor)
+    }
+    return { batchColorsChanged: false }
+  }
+  const previousObjectColors = previousAttributeColor?.scope === 'surface' ? null : previousAttributeColor
+  const previousValuesByObjectKey = previousObjectColors?.valuesByObjectKey ?? null
   const previousBatchMode = getBatchColorMode(runtime)
   const modeChanged = previousAttributeColor?.mode !== attributeColor?.mode
   const directColorsChanged = attributeColor?.mode === 'direct' && (
-    previousAttributeColor?.directColorsByObjectKey !== attributeColor.directColorsByObjectKey ||
+    previousObjectColors?.directColorsByObjectKey !== attributeColor.directColorsByObjectKey ||
     previousAttributeColor?.missingColor !== attributeColor.missingColor
   )
   runtime.attributeColor = attributeColor
@@ -695,6 +722,7 @@ export function rebuildFeatureGeometry(
       }
     }
   }
+  if (runtime.attributeColor?.scope === 'surface') syncBatchedAttributeValueTexture(runtime, runtime.attributeColor)
 }
 
 export function buildObjectMeshPresentation(
@@ -724,11 +752,12 @@ export function buildObjectMeshPresentation(
   const semanticMode = runtime.appearanceMode === 'semantic'
   const baseMaterial = createMaterial(object.type, runtime.theme, semanticMode)
   applySelectionTintToMaterial(baseMaterial, runtime.selectionTintUniforms, semanticMode)
+  const objectColors = runtime.attributeColor?.scope === 'surface' ? null : runtime.attributeColor
   applyAttributeColorToMaterial(
     baseMaterial,
     runtime.attributeColor,
-    runtime.attributeColor?.valuesByObjectKey[objectKey] ?? null,
-    runtime.attributeColor?.directColorsByObjectKey?.[objectKey] ?? null,
+    objectColors?.valuesByObjectKey[objectKey] ?? null,
+    objectColors?.directColorsByObjectKey?.[objectKey] ?? null,
     runtime.attributeColorSharedUniforms,
     runtime.selectionTintUniforms,
   )
@@ -792,18 +821,33 @@ export function collectObjectErrorFaceIndices(
 
 export function syncBatchedAttributeValueTexture(
   runtime: LayerState,
-  attributeColor: ViewerAttributeColorState | null,
+  attributeColor: LayerAttributeColorState | null,
 ) {
-  const objectCount = Math.max(runtime.nextShaderObjectId, 1)
+  const objectCount = attributeColor?.scope === 'surface' ? runtime.shaderSurfaceIds.size + 1 : Math.max(runtime.nextShaderObjectId, 1)
   const textureSize = Math.max(1, Math.ceil(Math.sqrt(objectCount)))
   const data = new Float32Array(textureSize * textureSize * 4)
 
-  if (attributeColor?.mode === 'continuous') {
+  if (attributeColor?.scope === 'surface') {
+    const color = new THREE.Color()
+    for (const [key, id] of runtime.shaderSurfaceIds) {
+      const offset = id * 4
+      if (attributeColor.mode === 'direct') {
+        const direct = attributeColor.directColorsBySurfaceKey?.[key]
+        if (direct == null) continue
+        color.set(direct).toArray(data, offset)
+      } else {
+        const value = attributeColor.valuesBySurfaceKey[key]
+        if (value == null) continue
+        data[offset] = value
+      }
+      data[offset + 3] = 1
+    }
+  } else if (attributeColor?.mode === 'continuous') {
     for (const [objectKey, objectId] of runtime.shaderObjectIdsByObjectKey.entries()) {
       const offset = objectId * 4
       const value = attributeColor.valuesByObjectKey[objectKey]
       data[offset] = value ?? 0
-      data[offset + 1] = value == null ? 0 : 1
+      data[offset + 3] = value == null ? 0 : 1
     }
   }
 
@@ -826,6 +870,7 @@ export function resolveBatchedObjectColor(
   record: BatchedObjectRecord,
 ) {
   const attributeColor = runtime.attributeColor
+  if (attributeColor?.scope === 'surface') return '#ffffff'
   if (attributeColor) {
     if (attributeColor.mode === 'direct') {
       return attributeColor.directColorsByObjectKey?.[record.key] ?? attributeColor.missingColor

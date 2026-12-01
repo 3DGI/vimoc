@@ -1,6 +1,6 @@
 import type * as THREE from 'three'
 import type { Vec3 } from '../cityjson-core/types'
-import type { ViewerAttributeColorState } from '../colors/types'
+import type { LayerAttributeColorState } from '../colors/types'
 
 export type ViewerAppearanceMode = 'regular' | 'normal' | 'semantic' | 'colormap'
 export type ViewerPickingMode = 'none' | 'object' | 'face' | 'vertex'
@@ -76,7 +76,7 @@ export type NormalColorUniforms = {
   enabled: { value: number }
 }
 
-export type BatchColorMode = 'base' | 'semantic' | 'continuous-attribute'
+export type BatchColorMode = 'base' | 'semantic' | 'continuous-attribute' | 'surface-attribute'
 
 export type LayerState = {
   rootGroup: THREE.Group
@@ -88,13 +88,14 @@ export type LayerState = {
   sceneScale: number
   theme: Theme
   appearanceMode: ViewerAppearanceMode
-  attributeColor: ViewerAttributeColorState | null
+  attributeColor: LayerAttributeColorState | null
   attributeColorSharedUniforms: AttributeColorSharedUniforms
   normalColorUniforms: NormalColorUniforms
   selectionTintUniforms: SelectionTintUniforms
   semanticSurfaceSharedUniforms: SemanticSurfaceSharedUniforms
   semanticSurfaceTypeIds: Map<string, number>
   shaderObjectIdsByObjectKey: Map<string, number>
+  shaderSurfaceIds: Map<string, number>
   nextShaderObjectId: number
   preparedAttributeColorValuesByObjectKey: Record<string, number> | null
 }

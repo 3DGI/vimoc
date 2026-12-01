@@ -1,6 +1,8 @@
+import type { LayerAttributeColorState } from './types'
 import type { AttributeColorMapId, AttributeColorModel } from './palettes'
 import {
   ATTRIBUTE_COLOR_BIN_COUNT,
+  ATTRIBUTE_COLOR_MISSING,
   getCategoricalAttributeColor,
   parseCategoricalAttributeValue,
   parseContinuousAttributeValue,
@@ -67,7 +69,7 @@ export function analyzeAttributeValues(
     dataMin = 0
     dataMax = 1
   }
-  const binCount = Math.min(ATTRIBUTE_COLOR_BIN_COUNT, values.length)
+  const binCount = dataMin === dataMax ? 1 : Math.min(ATTRIBUTE_COLOR_BIN_COUNT, values.length)
   const span = Math.max(dataMax - dataMin, 0.000001)
   const bins = categorical ? [] : Array.from({ length: binCount }, (_, index) => ({
     start: dataMin + span * index / binCount,
@@ -105,4 +107,22 @@ export function colorizeAttributeAnalysis(
   const directColorsByObjectKey: Record<string, string> = Object.create(null)
   for (const [id, index] of Object.entries(valuesByObjectKey)) directColorsByObjectKey[id] = categories[index].color
   return { kind: 'categorical', key, valuesByObjectKey, directColorsByObjectKey, categories, valueCount: Object.keys(valuesByObjectKey).length, missingCount, objectCount }
+}
+
+/** Prepare an analysed object or semantic surface field for the city layer. */
+export function attributeColorState(model: AttributeColorModel, scope: 'object' | 'surface', colors: readonly string[]): LayerAttributeColorState {
+  const continuous = model.kind === 'continuous'
+  const state = {
+    mode: continuous ? 'continuous' as const : 'direct' as const,
+    colors,
+    missingColor: ATTRIBUTE_COLOR_MISSING,
+    dataMin: continuous ? model.dataMin : 0,
+    dataMax: continuous ? model.dataMax : 1,
+    domainMin: continuous ? model.dataMin : 0,
+    domainMax: continuous ? model.dataMax : 1,
+  }
+  const direct = continuous ? undefined : model.directColorsByObjectKey
+  return scope === 'surface'
+    ? { ...state, scope, valuesBySurfaceKey: model.valuesByObjectKey, directColorsBySurfaceKey: direct }
+    : { ...state, scope, valuesByObjectKey: model.valuesByObjectKey, directColorsByObjectKey: direct }
 }

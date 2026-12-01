@@ -1,14 +1,14 @@
 import * as THREE from 'three'
 import type { Vec3, ViewerDataset, ViewerGeometryDisplayMode } from '../cityjson-core/types'
-import type { ViewerAttributeColorState } from '../colors/types'
+import type { LayerAttributeColorState } from '../colors/types'
 import { getGeometryDisplayModeKey } from '../cityjson-core/geometry'
 import { viewerObjectKey } from '../cityjson-core/identity'
-import { createAttributeColorSharedUniforms, createNormalColorUniforms, createSelectionTintUniforms, createSemanticSurfaceSharedUniforms } from './materials'
+import { createAttributeColorSharedUniforms, syncAttributeColorSharedUniforms, createNormalColorUniforms, createSelectionTintUniforms, createSemanticSurfaceSharedUniforms } from './materials'
 import type { SceneBuildOptions } from './scene'
 import { clearLayerGeometry, rebuildFeatureGeometry, rebuildScene, resolveBatchedObjectColor, resolveObjectHit, syncRuntimeAttributeColor } from './scene'
 import type { LayerState, Theme, ViewerAppearanceMode } from './types'
 
-export function createLayerState(options: { theme?: Theme; appearanceMode?: ViewerAppearanceMode; attributeColor?: ViewerAttributeColorState | null } = {}): LayerState {
+export function createLayerState(options: { theme?: Theme; appearanceMode?: ViewerAppearanceMode; attributeColor?: LayerAttributeColorState | null } = {}): LayerState {
   return {
     rootGroup: new THREE.Group(),
     meshesByRenderKey: new Map(), meshesByFeatureId: new Map(), batchedMeshes: [],
@@ -20,7 +20,7 @@ export function createLayerState(options: { theme?: Theme; appearanceMode?: View
     normalColorUniforms: createNormalColorUniforms(options.appearanceMode ?? 'regular'),
     selectionTintUniforms: createSelectionTintUniforms(),
     semanticSurfaceSharedUniforms: createSemanticSurfaceSharedUniforms(),
-    semanticSurfaceTypeIds: new Map(), shaderObjectIdsByObjectKey: new Map(), nextShaderObjectId: 1,
+    semanticSurfaceTypeIds: new Map(), shaderObjectIdsByObjectKey: new Map(), shaderSurfaceIds: new Map(), nextShaderObjectId: 1,
     preparedAttributeColorValuesByObjectKey: null,
   }
 }
@@ -97,8 +97,14 @@ export function createCityLayer(options: CityLayerOptions = {}) {
       state.theme = theme
       rebuild()
     },
-    setAttributeColors(colors: ViewerAttributeColorState | null) {
+    setAttributeColors(colors: LayerAttributeColorState | null) {
       assertActive()
+      if ((state.attributeColor?.scope === 'surface') !== (colors?.scope === 'surface')) {
+        state.attributeColor = colors
+        syncAttributeColorSharedUniforms(state.attributeColorSharedUniforms, colors)
+        rebuild()
+        return
+      }
       const { batchColorsChanged } = syncRuntimeAttributeColor(state, colors)
       if (batchColorsChanged) {
         const color = new THREE.Color()
