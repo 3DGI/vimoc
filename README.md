@@ -169,6 +169,11 @@ for `analyzeAttributeValues(key, entries)`. Pass the analysis to
 to change the palette without rescanning the dataset. The colour module also
 accepts keyed values from other data sources.
 
+The **Cyclic** group in `CONTINUOUS_COLORMAP_GROUPS` includes Twilight, Twilight
+Shifted, and HSV, sampled from the
+[Matplotlib colormaps](https://matplotlib.org/stable/gallery/color/colormap_reference.html).
+Each palette joins at the same colour at both ends of the mapped range.
+
 Use `collectAttributeFields(dataset, mode)` to list object and semantic surface
 fields for a geometry display mode. `collectSurfaceAttributeValues(dataset, key, mode)`
 yields one value per referenced semantic surface, including its type when

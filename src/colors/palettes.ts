@@ -49,6 +49,10 @@ export const ATTRIBUTE_COLOR_MAPS = {
   cividis: ['#00204d', '#173c6d', '#345d7e', '#4f7c7b', '#6c9974', '#8bb56b', '#accd66', '#d0e264', '#fdea45', '#ffffe5'],
   turbo: ['#30123b', '#4145ab', '#4675ed', '#39a2fc', '#1bcfd4', '#24eca6', '#61fc6c', '#a4fc3b', '#f9b233', '#7a0403'],
   coolwarm: ['#3b4cc0', '#5977e3', '#82a6fb', '#b1cbfc', '#dddcdc', '#f2cbb7', '#f7a889', '#e7745b', '#c53334', '#b40426'],
+  // Matplotlib 3.11.2 samples with a repeated endpoint to close each cycle.
+  twilight: ['#e2d9e2', '#9ebbc9', '#6785be', '#5e43a5', '#421257', '#471340', '#8e2c50', '#ba6657', '#ceac94', '#e2d9e2'],
+  twilight_shifted: ['#301437', '#572385', '#6066b6', '#7ca2c2', '#c8d0d6', '#dacac3', '#c6896c', '#a84750', '#6b1b4d', '#301437'],
+  hsv: ['#ff0000', '#ffa500', '#b3ff00', '#08ff00', '#00ff9d', '#00b5ff', '#0010ff', '#9b00ff', '#ff00bd', '#ff0000'],
 } as const
 export const QUALITATIVE_COLOR_MAPS = {
   tableau10: ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'],
@@ -62,6 +66,7 @@ export type ColorMapGroup = { label: string; options: readonly AttributeColorMap
 export const CONTINUOUS_COLORMAP_GROUPS: readonly ColorMapGroup[] = [
   { label: 'Sequential', options: ['viridis', 'plasma', 'inferno', 'magma', 'cividis', 'turbo'] },
   { label: 'Diverging', options: ['coolwarm'] },
+  { label: 'Cyclic', options: ['twilight', 'twilight_shifted', 'hsv'] },
 ]
 export const CATEGORICAL_COLORMAP_GROUPS: readonly ColorMapGroup[] = [
   { label: 'Qualitative', options: ['random', ...Object.keys(QUALITATIVE_COLOR_MAPS) as QualitativeAttributeColorMapId[]] },
@@ -233,6 +238,9 @@ export function isAttributeColorMapId(value: string): value is AttributeColorMap
 }
 
 export function formatColorMapName(colorMapId: AttributeColorMapId) {
+  if (colorMapId === 'hsv') return 'HSV'
+  if (colorMapId === 'twilight_shifted') return 'Twilight Shifted'
+
   return colorMapId
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/^./, (match) => match.toUpperCase())

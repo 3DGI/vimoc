@@ -1,8 +1,30 @@
 import { describe, expect, test } from 'bun:test'
 import { analyzeAttributeValues, colorizeAttributeAnalysis } from './analysis'
-import { ATTRIBUTE_COLOR_MAPS } from './palettes'
+import {
+  ATTRIBUTE_COLOR_MAPS,
+  CONTINUOUS_COLORMAP_GROUPS,
+  formatColorMapName,
+  getColorMapPreviewBackground,
+  getContinuousAttributeColorMapColors,
+  isAttributeColorMapId,
+  sampleColorMap,
+} from './palettes'
 
 describe('attribute colours', () => {
+  test('cyclic palettes expose previews and join at the endpoints', () => {
+    const group = CONTINUOUS_COLORMAP_GROUPS.find(group => group.label === 'Cyclic')
+    expect(group?.options).toEqual(['twilight', 'twilight_shifted', 'hsv'])
+    expect(group?.options.map(formatColorMapName)).toEqual(['Twilight', 'Twilight Shifted', 'HSV'])
+    for (const id of group!.options) {
+      expect(isAttributeColorMapId(id)).toBe(true)
+      const stops = getContinuousAttributeColorMapColors(id)
+      expect(stops).toHaveLength(ATTRIBUTE_COLOR_MAPS.viridis.length)
+      expect(getColorMapPreviewBackground(id)).toBe(`linear-gradient(to right, ${stops.join(', ')})`)
+      expect(sampleColorMap(stops, 0)).toBe(sampleColorMap(stops, 1))
+      expect(sampleColorMap(stops, 0.5)).not.toBe(sampleColorMap(stops, 0))
+    }
+  })
+
   test('palette changes reuse analysed values and histogram counts', () => {
     let visits = 0
     function* entries(): Generator<readonly [string, unknown]> {
