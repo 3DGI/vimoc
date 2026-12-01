@@ -2,6 +2,7 @@ import { vertexAt } from './buffers'
 import { describe, expect, test } from 'bun:test'
 import { collectAttributeValues } from './attributes'
 import { resolveObjectGeometries } from './geometry'
+import { loadCityJsonFromFile } from './io'
 import { combineViewerDatasets, parseCityJson, parseCityJsonSequence } from './parse'
 import { getDatasetCrs, reprojectDataset } from './reproject'
 import type { CityJsonReprojection } from './reproject'
@@ -43,6 +44,42 @@ describe('standalone CityJSON core', () => {
     expect(seq.features[0].objects).toEqual(doc.features[0].objects)
     expect('sourceText' in seq).toBe(false)
     expect('sourceText' in seq.sources[0]).toBe(false)
+  })
+
+  test('exposes source objects before grouping or discarding non-renderable features', async () => {
+    const extensions = { example: { version: '1.0' } }
+    const detached = { type: 'Building', attributes: { height: 7 } }
+    const source = JSON.stringify({ ...document, extensions, CityObjects: { ...document.CityObjects, detached } })
+    const sequence = [
+      JSON.stringify({ type: 'CityJSON', version: document.version, transform: document.transform, extensions }),
+      JSON.stringify({ type: 'CityJSONFeature', id: 'parent', CityObjects: document.CityObjects, vertices: document.vertices }),
+      JSON.stringify({ type: 'CityJSONFeature', id: 'detached', CityObjects: { detached }, vertices: [] }),
+    ].join('\n')
+
+    for (const [file, expected] of [
+      [new File([source], 'sample.city.json'), [['parent', 'child', 'detached']]],
+      [new File([sequence], 'sample.city.jsonl'), [['parent', 'child'], ['detached']]],
+    ] as const) {
+      const objectIds: string[][] = []
+      const dataset = await loadCityJsonFromFile(file, {
+        onSourceObjects(objects) {
+          objectIds.push(Object.keys(objects))
+          if (objects.detached) expect(objects.detached.attributes).toEqual({ height: 7 })
+        },
+        onDataset(dataset, header) {
+          expect(objectIds).toEqual(expected)
+          expect(header.extensions).toEqual(extensions)
+          return dataset
+        },
+      })
+      expect(dataset.features.map(feature => feature.id)).toEqual(['parent'])
+    }
+  })
+
+  test('propagates syntax errors from the source callback', () => {
+    expect(() => parseCityJson(JSON.stringify(document), 'sample', {
+      onSourceObjects() { throw new SyntaxError('Invalid source object') },
+    })).toThrow('Invalid source object')
   })
 
   test('combining duplicate feature IDs retains distinct, stable identities', () => {

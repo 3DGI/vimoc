@@ -186,6 +186,10 @@ with `"object"` and can inherit values from parents.
 
 The dataset stores information needed for rendering. Hosts can retain original
 source text with the loader's `onLoad(dataset, text)` callback.
+Use the parser option `onSourceObjects(objects)` to inspect decoded CityObjects.
+It runs once for a CityJSON document and once per CityJSONSeq feature record,
+including records without renderable geometry. Use `onDataset(dataset, header)`
+to inspect the decoded header after all object records have been processed.
 
 ## Development
 

@@ -14,6 +14,8 @@ export type CityJsonParseOptions = {
   reprojection?: CityJsonReprojection
   /** Place each object's base at zero using its elevation attribute or geometry. */
   normalizeObjectHeights?: boolean
+  /** Inspect decoded CityObjects before they are split into or filtered from renderable features. */
+  onSourceObjects?: (objects: Readonly<Record<string, CityJsonObject>>) => void
   onFeature?: (feature: ViewerFeature, objects: Record<string, CityJsonObject>, header: CityJsonHeader) => ViewerFeature
   onDataset?: (dataset: ViewerDataset, header: CityJsonHeader) => ViewerDataset
   objectAttributes?: (object: CityJsonObject) => Record<string, unknown>
@@ -110,37 +112,35 @@ function parseCityJsonForSource(
       return parseCityJsonSequence(text, sourceName, options)
     }
 
+    let parsed: unknown
     try {
-      const parsed = measurePerformance('cjvis:cityjson:parse-json-document-attempt', () => JSON.parse(text) as unknown)
-      if (!isRecord(parsed) || Array.isArray(parsed)) {
-        throw new Error('CityJSON input must be a JSON object or a CityJSON feature sequence.')
-      }
-
-      const type = parsed.type
-      if (type === 'CityJSON') {
-        return parseCityJsonDocument(parsed as CityJsonDocument, sourceName, options)
-      }
-
+      parsed = measurePerformance('cjvis:cityjson:parse-json-document-attempt', () => JSON.parse(text) as unknown)
+    } catch (caughtError) {
+      if (!(caughtError instanceof SyntaxError)) throw caughtError
       if (cityJsonKind === 'document') {
         throw new Error('Expected a CityJSON object.')
       }
+      return parseCityJsonSequence(text, sourceName, options)
+    }
 
-      if (type === 'CityJSONFeature') {
-        throw new Error('Expected a CityJSON feature sequence with a header line before feature objects.')
-      }
+    if (!isRecord(parsed) || Array.isArray(parsed)) {
+      throw new Error('CityJSON input must be a JSON object or a CityJSON feature sequence.')
+    }
 
-      throw new Error('Expected a CityJSON object or a CityJSON feature sequence.')
-    } catch (caughtError) {
-      if (!(caughtError instanceof SyntaxError)) {
-        throw caughtError
-      }
+    const type = parsed.type
+    if (type === 'CityJSON') {
+      return parseCityJsonDocument(parsed as CityJsonDocument, sourceName, options)
     }
 
     if (cityJsonKind === 'document') {
       throw new Error('Expected a CityJSON object.')
     }
 
-    return parseCityJsonSequence(text, sourceName, options)
+    if (type === 'CityJSONFeature') {
+      throw new Error('Expected a CityJSON feature sequence with a header line before feature objects.')
+    }
+
+    throw new Error('Expected a CityJSON object or a CityJSON feature sequence.')
   })
 }
 
@@ -178,6 +178,7 @@ export function parseCityJsonSequence(text: string, sourceName: string, options:
         if (feature.type !== 'CityJSONFeature' || !feature.CityObjects || !feature.vertices) {
           continue
         }
+        options.onSourceObjects?.(feature.CityObjects)
 
         startedAt = nowPerformance()
         const worldVertices = transformVertices(feature.vertices, transform)
@@ -247,6 +248,7 @@ function parseCityJsonDocument(document: CityJsonDocument, sourceName: string, o
     }
 
     const cityObjectsById = document.CityObjects
+    options.onSourceObjects?.(cityObjectsById)
     const vertices = document.vertices
     const transform = document.transform ?? {}
     const info = extractDatasetInfo(document)
