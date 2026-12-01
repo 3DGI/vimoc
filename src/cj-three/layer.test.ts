@@ -4,6 +4,8 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import * as THREE from 'three'
 import { parseCityJson } from '../cityjson-core/parse'
 import type { Vec3 } from '../cityjson-core/types'
+import { getContinuousAttributeColorMapColors } from '../colors/palettes'
+import { createAttributeColorRamp } from './color-ramp'
 import { buildObjectGeometryBlueprint, buildUngroupedObjectGeometry } from './geometry'
 import { createCityLayer, createLayerState, previewColorDomain } from './layer'
 import { syncRuntimeAttributeColor } from './scene'
@@ -15,6 +17,19 @@ function dataset() {
 const colors: ViewerAttributeColorState = { mode: 'continuous', valuesByObjectKey: { 'building::building': 4 }, dataMin: 0, dataMax: 10, domainMin: 0, domainMax: 10, colors: ['#000000', '#ffffff'], missingColor: '#aaaaaa' }
 
 describe('Three.js geometry and layer', () => {
+  test('a nine-stop palette uses the supplied end colors in both directions', () => {
+    const ramp = createAttributeColorRamp(new THREE.Color())
+    const texture = ramp.uniform.value
+    const { data: pixels, width } = texture.image
+    const endColors = () => [0, width - 1].map(index => new THREE.Color().fromArray(pixels, index * 4).getHexString())
+    const stops = getContinuousAttributeColorMapColors('YlGnBu')
+    ramp.setColors(stops)
+    expect(endColors()).toEqual(['ffffd9', '081d58'])
+    ramp.setColors(stops.toReversed())
+    expect(endColors()).toEqual(['081d58', 'ffffd9'])
+    texture.dispose()
+  })
+
   test('triangulation preserves holes, source faces and world-coordinate offsets', () => {
     const vertices: Vec3[] = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [3, 3, 0], [3, 7, 0], [7, 7, 0], [7, 3, 0]]
     const blueprint = buildObjectGeometryBlueprint([[[0, 1, 2, 3], [4, 5, 6, 7]]], vertices, [5, 5, 0])

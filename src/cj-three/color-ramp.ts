@@ -27,7 +27,7 @@ export function createAttributeColorRamp(missingColor: Color) {
     if (palette?.length === next.length && palette.every((color, index) => color === next[index])) return
     palette = next
 
-    const stops = Array.from({ length: ATTRIBUTE_COLOR_STOP_COUNT }, () => new Color())
+    const stops = Array.from({ length: Math.max(next.length, 1) }, () => new Color())
     syncAttributeColorStops(stops, next)
     for (let index = 0; index < rampWidth; index++) {
       const position = index * (stops.length - 1) / (rampWidth - 1)

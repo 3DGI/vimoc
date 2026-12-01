@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { analyzeAttributeValues, colorizeAttributeAnalysis } from './analysis'
 import {
   ATTRIBUTE_COLOR_MAPS,
+  CATEGORICAL_COLORMAP_GROUPS,
   CONTINUOUS_COLORMAP_GROUPS,
   formatColorMapName,
   getColorMapPreviewBackground,
@@ -11,6 +12,23 @@ import {
 } from './palettes'
 
 describe('attribute colours', () => {
+  test('Matplotlib Sequential 1 palettes have their original names and stops', () => {
+    const names = ['Greys', 'Purples', 'Blues', 'Greens', 'Oranges', 'Reds',
+      'YlOrBr', 'YlOrRd', 'OrRd', 'PuRd', 'RdPu', 'BuPu',
+      'GnBu', 'PuBu', 'YlGnBu', 'PuBuGn', 'BuGn', 'YlGn']
+    const group = CONTINUOUS_COLORMAP_GROUPS.find(group => group.label === 'Sequential 1')!
+    expect(group.options).toEqual(names)
+    expect(CATEGORICAL_COLORMAP_GROUPS).toContain(group)
+    for (const id of group.options) {
+      expect(isAttributeColorMapId(id)).toBe(true)
+      expect(formatColorMapName(id)).toBe(id)
+      const stops = getContinuousAttributeColorMapColors(id)
+      expect(stops).toHaveLength(9)
+      expect(getColorMapPreviewBackground(id)).toBe(`linear-gradient(to right, ${stops.join(', ')})`)
+    }
+    expect(getContinuousAttributeColorMapColors('YlGnBu').at(-1)).toBe('#081d58')
+  })
+
   test('cyclic palettes expose previews and join at the endpoints', () => {
     const group = CONTINUOUS_COLORMAP_GROUPS.find(group => group.label === 'Cyclic')
     expect(group?.options).toEqual(['twilight', 'twilight_shifted', 'hsv'])
