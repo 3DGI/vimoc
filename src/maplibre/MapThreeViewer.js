@@ -3,6 +3,7 @@ import {
 	Color,
 	CylinderGeometry,
 	FogExp2,
+	GreaterDepth,
 	Group,
 	HemisphereLight,
 	LinearToneMapping,
@@ -43,6 +44,8 @@ const MAP_FAR_Z = 100000;
 const TERRAIN_SOURCE_ID = 'mapterhorn-dem';
 const HILLSHADE_LAYER_ID = 'mapterhorn-hillshade';
 const PICKER_LOCAL_NORMAL = new Vector3( 0, 0, 1 );
+const MARKER_HEIGHT_OFFSET = 0.5;
+const MARKER_OCCLUDED_OPACITY = 0.35;
 
 export function readCameraPosition( position ) {
 
@@ -737,19 +740,35 @@ export class MapThreeViewer {
 		this.removeMarker();
 		const map = new TextureLoader().load( this.markerUrl, () => this.requestRender() );
 		map.colorSpace = SRGBColorSpace;
-		const material = new SpriteMaterial( {
+		const shared = {
 			map,
 			depthWrite: false,
-			depthTest: false,
+			depthTest: true,
+			polygonOffset: true,
+			polygonOffsetFactor: - 1,
+			polygonOffsetUnits: - 1,
 			sizeAttenuation: false
-		} );
-		const sprite = new Sprite( material );
-		sprite.userData.lat = lat;
-		sprite.userData.lon = lon;
-		sprite.userData.height = 0;
-		sprite.scale.set( 0.04, 0.10, 1 );
-		sprite.name = this.markerName;
-		this.markerScene.add( sprite );
+		};
+		const marker = new Group();
+		marker.name = this.markerName;
+		marker.userData.lat = lat;
+		marker.userData.lon = lon;
+		marker.userData.height = 0;
+
+		const occluded = new Sprite( new SpriteMaterial( {
+			...shared,
+			depthFunc: GreaterDepth,
+			opacity: MARKER_OCCLUDED_OPACITY
+		} ) );
+		occluded.scale.set( 0.04, 0.10, 1 );
+		occluded.renderOrder = 0;
+
+		const visible = new Sprite( new SpriteMaterial( shared ) );
+		visible.scale.set( 0.04, 0.10, 1 );
+		visible.renderOrder = 1;
+
+		marker.add( occluded, visible );
+		this.markerScene.add( marker );
 		this.updateMarkerPosition();
 		this.queueMarkerHeightCorrection();
 		this.requestRender();
@@ -765,7 +784,7 @@ export class MapThreeViewer {
 			coordinateFrame.group,
 			marker.userData.lat,
 			marker.userData.lon,
-			marker.userData.height
+			marker.userData.height + MARKER_HEIGHT_OFFSET
 		).position );
 
 	}
@@ -817,8 +836,15 @@ export class MapThreeViewer {
 		const marker = this.markerScene.getObjectByName( this.markerName );
 		if ( ! marker ) return;
 		this.markerScene.remove( marker );
-		if ( marker.material.map ) marker.material.map.dispose();
-		marker.material.dispose();
+		const textures = new Set();
+		marker.traverse( child => {
+
+			if ( ! child.material ) return;
+			if ( child.material.map ) textures.add( child.material.map );
+			child.material.dispose();
+
+		} );
+		textures.forEach( texture => texture.dispose() );
 		this.requestRender();
 
 	}
