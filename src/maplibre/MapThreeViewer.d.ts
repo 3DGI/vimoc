@@ -28,6 +28,7 @@ export interface MapThreeViewerOptions {
   basemapStyles?: Record<string, MapStyle | (() => MapStyle)>;
   initialCamera?: CameraPositionInput | null;
   initialMapView?: { center?: [number, number]; zoom?: number; pitch?: number };
+  markerUrl?: string;
   locale?: string;
   showTerrain?: boolean;
   showHillshade?: boolean;

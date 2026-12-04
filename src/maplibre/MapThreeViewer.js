@@ -103,6 +103,7 @@ export class MapThreeViewer {
 		this.locale = options.locale || 'en';
 		this.initialCamera = options.initialCamera || null;
 		this.initialMapView = options.initialMapView || {};
+		this.markerUrl = options.markerUrl || markerSprite;
 		this.pendingCamera = null;
 		this.listeners = new Map();
 
@@ -734,7 +735,8 @@ export class MapThreeViewer {
 	placeMarkerAtCartographic( lat, lon ) {
 
 		this.removeMarker();
-		const map = new TextureLoader().load( markerSprite, () => this.requestRender() );
+		const map = new TextureLoader().load( this.markerUrl, () => this.requestRender() );
+		map.colorSpace = SRGBColorSpace;
 		const material = new SpriteMaterial( {
 			map,
 			depthWrite: false,
