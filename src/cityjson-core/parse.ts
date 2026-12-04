@@ -490,7 +490,7 @@ function createViewerFeature({
 
   return {
     id: featureId,
-    label: deriveFeatureLabel(featureId),
+    label: featureId,
     rootObjectId,
     type: rootObject.type ?? 'CityObject',
     validity: null,
@@ -733,11 +733,6 @@ function parseSemanticSurfaceRef(value: unknown) {
 
 function isPolygonRings(value: unknown): value is PolygonRings {
   return Array.isArray(value) && value.every((ring) => Array.isArray(ring))
-}
-
-function deriveFeatureLabel(featureId: string) {
-  const prefix = 'NL.IMBAG.Pand.'
-  return featureId.startsWith(prefix) ? featureId.slice(prefix.length) : featureId
 }
 
 function transformVertices(vertices: number[][], transform: CityJsonTransform, indices?: number[]): Float64Array {

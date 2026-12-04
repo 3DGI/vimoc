@@ -9,7 +9,7 @@ export interface ViewerNotice {
   key?: string | null;
 }
 
-export interface MapTilesViewerOptions extends Omit<MapThreeViewerOptions, 'layerId'> {
+export interface MapTilesViewerOptions extends MapThreeViewerOptions {
   tilesUrl: string;
   fetchTiles?: (url: string | URL, options?: RequestInit) => Promise<Response>;
   constrainToTileset?: boolean;
@@ -17,7 +17,14 @@ export interface MapTilesViewerOptions extends Omit<MapThreeViewerOptions, 'laye
   colormap?: Record<string, unknown> | null;
   locations?: Array<CameraPositionInput & { name?: string }>;
   showBuildingTiles?: boolean;
+  minTilesZoom?: number;
   debugContainer?: HTMLElement | null;
+}
+
+export interface TileFeatureMetadata {
+  featureId: number;
+  featureClass: string | null;
+  attributes: Record<string, unknown>;
 }
 
 export interface ViewerEvents extends MapThreeViewerEvents {
@@ -29,6 +36,8 @@ export interface ViewerEvents extends MapThreeViewerEvents {
 export class MapTilesViewer extends MapThreeViewer<ViewerEvents> {
   constructor(container: HTMLElement, options: MapTilesViewerOptions);
   setTilesUrl(url: string): void;
+  selectFeature(matches: (feature: TileFeatureMetadata) => boolean): Promise<'selected' | 'unavailable' | 'cancelled'>;
+  cancelFeatureSelection(): void;
   setColormap(colormap: Record<string, unknown> | null): void;
   setLocations(locations: Array<CameraPositionInput & { name?: string }>): void;
   setBuildingTilesVisibility(visible: boolean): void;

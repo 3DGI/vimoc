@@ -35,6 +35,18 @@ describe('standalone CityJSON core', () => {
     expect([...collectAttributeValues(dataset, 'height', false)][1][1]).toBeUndefined()
   })
 
+  test('uses the feature ID as the default label and lets the host customize it', () => {
+    const id = 'city.assets.crossing-1'
+    const { CityObjects, vertices, ...header } = document
+    const sequence = JSON.stringify(header) + '\n' +
+      JSON.stringify({ type: 'CityJSONFeature', id, CityObjects, vertices })
+
+    expect(parseCityJsonSequence(sequence, 'sample').features[0].label).toBe(id)
+    expect(parseCityJsonSequence(sequence, 'sample', {
+      onFeature: feature => ({ ...feature, label: 'Central crossing' }),
+    }).features[0]).toMatchObject({ id, label: 'Central crossing' })
+  })
+
   test('document and sequence inputs produce equivalent feature geometry', () => {
     const source = JSON.stringify(document)
     const sequence = JSON.stringify({ type: 'CityJSON', version: document.version, transform: document.transform }) + '\n' + JSON.stringify({ type: 'CityJSONFeature', id: 'parent', CityObjects: document.CityObjects, vertices: document.vertices })

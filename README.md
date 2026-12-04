@@ -144,7 +144,7 @@ import { MapTilesViewer } from 'vimoc/maplibre/3dtiles'
 
 const viewer = new MapTilesViewer(document.getElementById('map')!, {
   tilesUrl: 'https://example.org/buildings/tileset.json',
-  initialCamera: { lng: 5.3872, lat: 52.1552, ox: 400, oy: 400, oz: 400 },
+  initialCamera: { lng: -122.4194, lat: 37.7749, ox: 400, oy: 400, oz: 400 },
 })
 ```
 
@@ -152,6 +152,16 @@ const viewer = new MapTilesViewer(document.getElementById('map')!, {
 viewer options, events and methods, including `setTilesUrl()`. Feature picking
 and attribute styling use the tileset's glTF structural metadata. The tile peers
 are optional package dependencies for parser, Three.js, and CityJSON map clients.
+
+To select by metadata, move the camera to the target area and call
+`viewer.selectFeature(({ attributes }) => attributes.assetCode === requestedCode)`.
+The matcher also receives `featureId` and `featureClass`. The selection waits for
+visible tiles, then emits `object-picked` with `source: 'programmatic'` when it
+highlights a match. Call `cancelFeatureSelection()` to cancel a pending request.
+
+Set `minTilesZoom` to defer tile rendering until a particular zoom level, or use
+`initialMapView` to set the base map's center, zoom, and pitch while the scene
+loads.
 
 For another model format, extend `MapThreeViewer`. Add the source's Three.js
 group in `onSceneReady()`, place it in the viewer's local east/up/south frame in
@@ -189,7 +199,9 @@ The dataset stores information needed for rendering. Hosts can retain original
 source text with the loader's `onLoad(dataset, text)` callback.
 Use the parser option `onSourceObjects(objects)` to inspect decoded CityObjects.
 It runs once for a CityJSON document and once per CityJSONSeq feature record,
-including records without renderable geometry. Use `onDataset(dataset, header)`
+including records without renderable geometry. Feature labels default to the
+source IDs. Use `onFeature` to provide application-specific labels. Use
+`onDataset(dataset, header)`
 to inspect the decoded header after all object records have been processed.
 
 ## Development

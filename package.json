@@ -9,6 +9,7 @@
     "src/**/*.ts",
     "!src/**/*.test.ts",
     "src/maplibre/**/*.js",
+    "!src/maplibre/**/*.test.js",
     "src/maplibre/assets/*.png",
     "src/maplibre/LICENSE",
     "src/maplibre/NOTICE"

@@ -102,6 +102,7 @@ export class MapThreeViewer {
 		this.attribution = options.attribution;
 		this.locale = options.locale || 'en';
 		this.initialCamera = options.initialCamera || null;
+		this.initialMapView = options.initialMapView || {};
 		this.pendingCamera = null;
 		this.listeners = new Map();
 
@@ -223,7 +224,7 @@ export class MapThreeViewer {
 		if ( ! this.map || this.destroying || this.basemapPreset !== 'openfreemap' ) return;
 		const style = this.map.getStyle();
 		if ( ! style ) return;
-		const language = locale === 'nl' ? 'nl' : 'en';
+		const language = typeof locale === 'string' && locale ? locale.split( /[-_]/ )[ 0 ].toLowerCase() : 'en';
 		( style.layers || [] ).filter( layer => {
 
 			return layer.type === 'symbol' && layer[ 'source-layer' ] === 'place';
@@ -253,9 +254,9 @@ export class MapThreeViewer {
 		this.map = new MapLibreMap( {
 			container: this.container,
 			style: this.getBasemapStyle(),
-			center: [ 5.3876389, 52.1561606 ],
-			zoom: 7,
-			pitch: 45,
+			center: this.initialMapView.center ?? [ 0, 0 ],
+			zoom: this.initialMapView.zoom ?? 2,
+			pitch: this.initialMapView.pitch ?? 0,
 			dragRotate: { around: 'center', movement: 'linear' },
 			doubleClickZoom: false,
 			reduceMotion: true,
@@ -674,6 +675,14 @@ export class MapThreeViewer {
 			[ lng, lat ],
 			targetElevation
 		);
+		// Near vertical views have no reliable heading after the ECEF round trip.
+		if ( Math.hypot( position.ox, position.oz ) <= Math.max( 0.0001, position.oy * 0.000001 ) ) {
+
+			options.bearing = 0;
+			options.pitch = 0;
+
+		}
+
 		this.initialCameraSet = true;
 		this.applyingCameraPosition = true;
 		this.map.jumpTo( options );
@@ -808,6 +817,7 @@ export class MapThreeViewer {
 		this.markerScene.remove( marker );
 		if ( marker.material.map ) marker.material.map.dispose();
 		marker.material.dispose();
+		this.requestRender();
 
 	}
 	updatePickerPosition() {

@@ -17,13 +17,11 @@ import { getBuildingNotice } from './buildingNotice.js';
 
 const STYLED_MESH_COLOR = '#ffffff';
 const BUILDING_ERROR_TARGET = 48;
-const BUILDING_MIN_ZOOM = 13;
+const FEATURE_SELECTION_TIMEOUT = 15000;
+const FEATURE_SELECTION_SETTLE_TIME = 450;
 const BUILDING_TILE_PRIORITY = 2;
 const MOBILE_TILE_CACHE_MIN_BYTES = 64 * 1024 * 1024;
 const MOBILE_TILE_CACHE_MAX_BYTES = 128 * 1024 * 1024;
-const TILESET_BOUNDARY_SOURCE_ID = '3dbag-tileset-boundary-source';
-const TILESET_MASK_LAYER_ID = '3dbag-tileset-mask';
-const TILESET_BOUNDARY_LAYER_ID = '3dbag-tileset-boundary';
 const pickerNormalMatrix = new Matrix3();
 const VIEWER_OWNED_MATERIAL = Symbol( 'viewer-owned-material' );
 
@@ -44,6 +42,37 @@ class TileRequestPriorityPlugin {
 
 }
 
+// Read the same property table and feature IDs used for a click pick.
+function findSelectableFeature( object, matches ) {
+
+	const { meshFeatures, structuralMetadata } = object.userData;
+	if ( ! meshFeatures || ! structuralMetadata ) return null;
+	const material = Array.isArray( object.material ) ? object.material[ 0 ] : object.material;
+	const attribute = material?.userData.highlightAttribute;
+	const featureIds = attribute && object.geometry.getAttribute( attribute );
+	if ( ! featureIds ) return null;
+	const info = meshFeatures.getFeatureInfo().find( candidate =>
+		candidate.attribute !== undefined && `_feature_id_${ candidate.attribute }` === attribute
+	);
+	if ( ! info || info.propertyTable == null ) return null;
+
+	const featureClass = structuralMetadata.getPropertyTableInfo( info.propertyTable ).className || null;
+	const visited = new Set();
+	for ( let index = 0; index < featureIds.count; index ++ ) {
+
+		const featureId = featureIds.getX( index );
+		if ( featureId === info.nullFeatureId || visited.has( featureId ) ) continue;
+		visited.add( featureId );
+		const attributes = structuralMetadata.getPropertyTableData( info.propertyTable, featureId );
+		const feature = { featureId, featureClass, attributes };
+		if ( matches( feature ) ) return { ...feature, highlightAttribute: attribute };
+
+	}
+
+	return null;
+
+}
+
 export class MapTilesViewer extends MapThreeViewer {
 
 	constructor( container, options = {} ) {
@@ -54,7 +83,11 @@ export class MapTilesViewer extends MapThreeViewer {
 			throw new Error( 'MapTilesViewer requires a tilesUrl.' );
 
 		}
-		super( container, { ...options, layerId: '3dbag-buildings' }, false );
+		super( container, { ...options, layerId: options.layerId || 'vimoc-tiles' }, false );
+		this.boundarySourceId = this.layerId + '-boundary-source';
+		this.boundaryLayerId = this.layerId + '-boundary';
+		this.maskLayerId = this.layerId + '-mask';
+		this.minTilesZoom = options.minTilesZoom ?? 0;
 		this.tilesUrl = options.tilesUrl;
 		this.fetchTiles = options.fetchTiles;
 		this.constrainToTileset = options.constrainToTileset !== false;
@@ -65,6 +98,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.tilesError = null;
 		this.tiles = null;
 		this.selectedObject = null;
+		this.featureSelection = null;
 		this.modelRoots = new WeakMap();
 		this.buildingsVisible = true;
 		this.locationTimer = null;
@@ -84,6 +118,7 @@ export class MapTilesViewer extends MapThreeViewer {
 	setTilesUrl( value ) {
 
 		if ( value === this.tilesUrl ) return;
+		this.cancelFeatureSelection();
 		this.tilesUrl = value;
 		if ( this.scene ) this.reinitTiles();
 
@@ -329,26 +364,26 @@ export class MapTilesViewer extends MapThreeViewer {
 	updateTilesetBoundaryLayer() {
 
 		if ( ! this.showTilesetBoundary || ! this.map || ! this.map.getStyle() || ! this.tilesetBoundary ) return;
-		const source = this.map.getSource( TILESET_BOUNDARY_SOURCE_ID );
+		const source = this.map.getSource( this.boundarySourceId );
 		if ( source ) {
 
 			source.setData( this.tilesetBoundary );
 
 		} else {
 
-			this.map.addSource( TILESET_BOUNDARY_SOURCE_ID, {
+			this.map.addSource( this.boundarySourceId, {
 				type: 'geojson',
 				data: this.tilesetBoundary
 			} );
 
 		}
 		const beforeId = this.map.getLayer( this.layerId ) ? this.layerId : undefined;
-		if ( ! this.map.getLayer( TILESET_MASK_LAYER_ID ) ) {
+		if ( ! this.map.getLayer( this.maskLayerId ) ) {
 
 			this.map.addLayer( {
-				id: TILESET_MASK_LAYER_ID,
+				id: this.maskLayerId,
 				type: 'fill',
-				source: TILESET_BOUNDARY_SOURCE_ID,
+				source: this.boundarySourceId,
 				filter: [ '==', [ 'get', 'kind' ], 'mask' ],
 				paint: {
 					'fill-color': '#17212b',
@@ -357,12 +392,12 @@ export class MapTilesViewer extends MapThreeViewer {
 			}, beforeId );
 
 		}
-		if ( ! this.map.getLayer( TILESET_BOUNDARY_LAYER_ID ) ) {
+		if ( ! this.map.getLayer( this.boundaryLayerId ) ) {
 
 			this.map.addLayer( {
-				id: TILESET_BOUNDARY_LAYER_ID,
+				id: this.boundaryLayerId,
 				type: 'line',
-				source: TILESET_BOUNDARY_SOURCE_ID,
+				source: this.boundarySourceId,
 				filter: [ '==', [ 'get', 'kind' ], 'boundary' ],
 				paint: {
 					'line-color': '#2c3e50',
@@ -375,8 +410,8 @@ export class MapTilesViewer extends MapThreeViewer {
 		}
 		// Also restore existing overlays after a style reload. Road symbols
 		// remain below both the mask and the buildings that occlude them.
-		this.map.moveLayer( TILESET_MASK_LAYER_ID, beforeId );
-		this.map.moveLayer( TILESET_BOUNDARY_LAYER_ID, beforeId );
+		this.map.moveLayer( this.maskLayerId, beforeId );
+		this.map.moveLayer( this.boundaryLayerId, beforeId );
 
 	}
 	initializeCameraPosition() {
@@ -532,13 +567,125 @@ export class MapTilesViewer extends MapThreeViewer {
 		if ( highlighted ) this.selectedObject = object;
 
 	}
+	/**
+	 * Highlight the first matching feature in the visible 3D Tiles metadata.
+	 * Pending selection waits for newly visible tiles as they load.
+	 */
+	selectFeature( matches ) {
+
+		if ( typeof matches !== 'function' || this.destroying ) return Promise.resolve( 'unavailable' );
+		this.cancelFeatureSelection();
+		this.selectionGeneration ++;
+		this.clearSelection();
+		this.emit( 'object-picked', undefined );
+		return new Promise( resolve => {
+
+			this.featureSelection = {
+				matches,
+				resolve,
+				scanned: new WeakSet(),
+				settled: null,
+				timeout: setTimeout( () => this.finishFeatureSelection( 'unavailable' ), FEATURE_SELECTION_TIMEOUT )
+			};
+			this.requestRender();
+
+		} );
+
+	}
+	cancelFeatureSelection() {
+
+		this.finishFeatureSelection( 'cancelled' );
+
+	}
+	finishFeatureSelection( status ) {
+
+		const selection = this.featureSelection;
+		if ( ! selection ) return;
+		this.featureSelection = null;
+		clearTimeout( selection.timeout );
+		clearTimeout( selection.settled );
+		selection.resolve( status );
+
+	}
+	updateFeatureSelection() {
+
+		const selection = this.featureSelection;
+		if ( ! selection ) return;
+		if ( this.tilesError || ! this.showBuildingTiles ) {
+
+			this.finishFeatureSelection( 'unavailable' );
+			return;
+
+		}
+
+		if ( ! this.tiles.root || ! this.cameraReady || this.pendingCamera || this.applyingCameraPosition ) return;
+
+		// The renderer group contains the visible tile scenes. Wait for viewer
+		// materials before scanning a mesh so the selection can use its shader.
+		if ( this.buildingsVisible ) this.tiles.group.traverseVisible( object => {
+
+			if ( this.featureSelection !== selection || ! object.isMesh ||
+				! this.modelRoots.has( object ) || selection.scanned.has( object ) ) return;
+			selection.scanned.add( object );
+			let feature;
+			try {
+
+				feature = findSelectableFeature( object, selection.matches );
+
+			} catch ( error ) {
+
+				console.warn( 'Unable to select a feature by metadata.', error );
+				if ( this.featureSelection === selection ) this.finishFeatureSelection( 'unavailable' );
+				return;
+
+			}
+
+			if ( ! feature || this.featureSelection !== selection ) return;
+			this.highlightFeature( object, feature );
+			this.finishFeatureSelection( 'selected' );
+			this.emit( 'object-picked', {
+				featureId: feature.featureId,
+				featureClass: feature.featureClass,
+				attributes: feature.attributes,
+				tileID: null,
+				batchID: feature.featureId,
+				source: 'programmatic'
+			} );
+
+		} );
+		if ( this.featureSelection !== selection ) return;
+
+		if ( this.tiles.loadProgress < 1 ) {
+
+			clearTimeout( selection.settled );
+			selection.settled = null;
+
+		} else if ( selection.settled === null ) {
+
+			selection.settled = setTimeout( () => {
+
+				if ( this.featureSelection === selection && this.tiles.loadProgress === 1 ) {
+
+					this.finishFeatureSelection( 'unavailable' );
+
+				} else {
+
+					selection.settled = null;
+
+				}
+
+			}, FEATURE_SELECTION_SETTLE_TIME );
+
+		}
+
+	}
 	reinitTiles( initializeCamera = false ) {
 
 		if ( ! this.scene || ! this.camera ) return;
 		this.clearSelection();
 		this.tilesetBoundary = null;
 		if ( this.map ) this.map.setMaxBounds( null );
-		const boundarySource = this.map && this.map.getSource( TILESET_BOUNDARY_SOURCE_ID );
+		const boundarySource = this.map && this.map.getSource( this.boundarySourceId );
 		if ( boundarySource ) boundarySource.setData( { type: 'FeatureCollection', features: [] } );
 		this.selectionGeneration ++;
 		if ( this.tiles ) {
@@ -666,6 +813,7 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		const raycaster = this.getPointerRay( clientX, clientY );
 		if ( ! raycaster ) return;
+		this.cancelFeatureSelection();
 		const generation = ++ this.selectionGeneration;
 		if ( this.pickMarker() ) return;
 
@@ -785,7 +933,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		// Zoom is stable across pitch changes. Camera-to-center distance is not, and
 		// caused the tiles to blink out when moving into an exact top-down view.
 		const shouldShow = this.showBuildingTiles &&
-			( ! this.cameraReady || ! this.tiles.root || this.map.getZoom() >= BUILDING_MIN_ZOOM );
+			( ! this.cameraReady || ! this.tiles.root || this.map.getZoom() >= this.minTilesZoom );
 		if ( shouldShow !== this.buildingsVisible ) {
 
 			this.buildingsVisible = shouldShow;
@@ -847,6 +995,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.syncTileResolution();
 		const buildingsVisible = this.updateBuildingVisibility();
 		if ( buildingsVisible && ! this.tilesError ) this.tiles.update();
+		this.updateFeatureSelection();
 		this.refreshBuildingNotice();
 		if ( this.tiles.lruCache?.itemSet ) this.lruCacheSize = this.tiles.lruCache.itemSet.size;
 
@@ -862,6 +1011,8 @@ export class MapTilesViewer extends MapThreeViewer {
 
 	}
 	disposeModels() {
+
+		this.cancelFeatureSelection();
 
 		if ( this.locationTimer !== null ) window.clearInterval( this.locationTimer );
 		if ( this.tiles ) this.tiles.dispose();

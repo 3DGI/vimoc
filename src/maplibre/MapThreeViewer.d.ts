@@ -27,6 +27,7 @@ export interface MapThreeViewerOptions {
   basemapPreset?: string;
   basemapStyles?: Record<string, MapStyle | (() => MapStyle)>;
   initialCamera?: CameraPositionInput | null;
+  initialMapView?: { center?: [number, number]; zoom?: number; pitch?: number };
   locale?: string;
   showTerrain?: boolean;
   showHillshade?: boolean;
@@ -53,6 +54,7 @@ export class MapThreeViewer<Events extends MapThreeViewerEvents = MapThreeViewer
   setLocale(locale: string): void;
   setAttribution(attribution?: string): void;
   setCameraPosition(camera: CameraPositionInput): void;
+  removeMarker(): void;
   setTerrainVisibility(visible: boolean): void;
   setHillshadeVisibility(visible: boolean): void;
   setPickingEnabled(enabled: boolean): void;
