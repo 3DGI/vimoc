@@ -26,6 +26,7 @@ export type AttributeAnalysis = {
 export function analyzeAttributeValues(
   key: string,
   entries: Iterable<readonly [string, unknown]>,
+  kind?: 'continuous',
 ): AttributeAnalysis {
   const valuesByObjectKey: Record<string, number> = Object.create(null)
   const categoricalKeys: Record<string, string> = Object.create(null)
@@ -39,17 +40,22 @@ export function analyzeAttributeValues(
   for (const [id, raw] of entries) {
     objectCount++
     const value = parseContinuousAttributeValue(raw)
-    const category = parseCategoricalAttributeValue(raw)
-    if (!category) {
-      missingCount++
-      continue
+    if (kind === 'continuous') {
+      if (value == null) missingCount++
+    } else {
+      const category = parseCategoricalAttributeValue(raw)
+      if (!category) {
+        missingCount++
+        continue
+      }
+      categoricalKeys[id] = category.key
+      const existing = categories.get(category.key)
+      if (existing) existing.count++
+      else categories.set(category.key, { ...category, count: 1 })
     }
-    categoricalKeys[id] = category.key
-    const existing = categories.get(category.key)
-    if (existing) existing.count++
-    else categories.set(category.key, { ...category, count: 1 })
-    if (value == null) categorical = true
-    else {
+    if (value == null) {
+      if (!kind) categorical = true
+    } else {
       valuesByObjectKey[id] = value
       values.push(value)
       dataMin = Math.min(dataMin, value)

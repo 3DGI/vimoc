@@ -1,3 +1,4 @@
+import { createFilterMaskUniforms, syncFilterMask, type CityLayerFilterMask } from './filter-mask'
 import * as THREE from 'three'
 import type { Vec3, ViewerDataset, ViewerGeometryDisplayMode } from '../cityjson-core/types'
 import type { LayerAttributeColorState } from '../colors/types'
@@ -17,6 +18,7 @@ export function createLayerState(options: { theme?: Theme; appearanceMode?: View
     sceneScale: 1, theme: options.theme ?? 'light',
     appearanceMode: options.appearanceMode === 'normal' ? 'regular' : options.appearanceMode ?? 'regular',
     attributeColor: options.attributeColor ?? null,
+    filterMaskUniforms: createFilterMaskUniforms(),
     attributeColorSharedUniforms: createAttributeColorSharedUniforms(),
     normalColorUniforms: createNormalColorUniforms(options.appearanceMode ?? 'regular'),
     selectionTintUniforms: createSelectionTintUniforms(),
@@ -48,6 +50,8 @@ export type CityLayerOptions = {
 export function createCityLayer(options: CityLayerOptions = {}) {
   const state = createLayerState(options)
   let dataset: ViewerDataset | null = null
+  let filterMask: CityLayerFilterMask | null = null
+  const syncMask = () => syncFilterMask(state.filterMaskUniforms, filterMask, state.shaderObjectIdsByObjectKey, state.shaderSurfaceIds)
   let disposed = false
   let selectedKey: string | null = null
   const syncSelection = () => {
@@ -66,6 +70,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
   }
   const rebuild = () => {
     if (dataset) rebuildScene(state, dataset, build)
+    syncMask()
     applyVisibility()
     syncSelection()
     changed()
@@ -77,6 +82,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
       assertActive()
       dataset = data && options.origin ? { ...data, center: [...options.origin] } : data
       selectedKey = null
+      filterMask = null
       state.attributeColorSharedUniforms.ramp.setBand(null)
       if (!dataset) clearLayerGeometry(state)
       rebuild()
@@ -99,6 +105,13 @@ export function createCityLayer(options: CityLayerOptions = {}) {
       if (state.theme === theme) return
       state.theme = theme
       rebuild()
+    },
+    setFilterMask(mask: CityLayerFilterMask | null) {
+      assertActive()
+      if (mask === filterMask) return
+      filterMask = mask
+      syncMask()
+      changed()
     },
     setAttributeColors(colors: LayerAttributeColorState | null) {
       assertActive()
@@ -145,6 +158,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
     updateFeature(featureId: string, changedVertexIndex?: number) {
       assertActive()
       if (dataset) rebuildFeatureGeometry(state, dataset, featureId, build, changedVertexIndex)
+      syncMask()
       changed()
     },
     setSelectedObject(target: { featureId: string; objectId: string } | null, color?: THREE.ColorRepresentation) {
@@ -170,6 +184,7 @@ export function createCityLayer(options: CityLayerOptions = {}) {
     dispose() {
       if (disposed) return
       clearLayerGeometry(state)
+      state.filterMaskUniforms.texture.value.dispose()
       state.attributeColorSharedUniforms.valueMap.value.dispose()
       state.attributeColorSharedUniforms.ramp.uniform.value.dispose()
       state.rootGroup.removeFromParent()

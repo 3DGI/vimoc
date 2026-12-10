@@ -1,3 +1,4 @@
+import type { createFilterMaskUniforms } from './filter-mask'
 import type * as THREE from 'three'
 import type { Vec3 } from '../cityjson-core/types'
 import type { LayerAttributeColorState } from '../colors/types'
@@ -90,6 +91,7 @@ export type LayerState = {
   theme: Theme
   appearanceMode: ViewerAppearanceMode
   attributeColor: LayerAttributeColorState | null
+  filterMaskUniforms: ReturnType<typeof createFilterMaskUniforms>
   attributeColorSharedUniforms: AttributeColorSharedUniforms
   normalColorUniforms: NormalColorUniforms
   selectionTintUniforms: SelectionTintUniforms

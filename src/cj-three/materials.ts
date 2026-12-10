@@ -1,3 +1,4 @@
+import { applyFilterMaskToMaterial, type createFilterMaskUniforms } from './filter-mask'
 import type { IndexArray } from '../cityjson-core/types'
 import * as THREE from 'three'
 import { viewerObjectKey } from '../cityjson-core/identity'
@@ -99,6 +100,7 @@ export function createBatchMaterial(
   semanticUniforms: SemanticSurfaceSharedUniforms,
   selectionUniforms: SelectionTintUniforms,
   normalUniforms: NormalColorUniforms,
+  filterMaskUniforms: ReturnType<typeof createFilterMaskUniforms>,
 ) {
   const material = new THREE.MeshStandardMaterial({
     color: '#ffffff',
@@ -119,6 +121,7 @@ export function createBatchMaterial(
     applyBatchedSelectionTintToMaterial(material, selectionUniforms)
   }
   applyNormalColorToMaterial(material, normalUniforms)
+  applyFilterMaskToMaterial(material, filterMaskUniforms)
   return material
 }
 
@@ -153,6 +156,7 @@ export function applyAttributeColorToScene(runtime: LayerState) {
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     for (const material of materials) {
       if (material instanceof THREE.MeshStandardMaterial) {
+        const previousCompile = material.onBeforeCompile
         applyAttributeColorToMaterial(
           material,
           runtime.attributeColor,
@@ -161,6 +165,10 @@ export function applyAttributeColorToScene(runtime: LayerState) {
           runtime.attributeColorSharedUniforms,
           runtime.selectionTintUniforms,
         )
+        if (previousCompile !== material.onBeforeCompile) {
+          applyNormalColorToMaterial(material, runtime.normalColorUniforms)
+          applyFilterMaskToMaterial(material, runtime.filterMaskUniforms)
+        }
       }
     }
   }

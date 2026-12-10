@@ -2,3 +2,4 @@ export { buildObjectGeometryBlueprint, buildUngroupedObjectGeometry } from './ge
 export { createCityLayer } from './layer'
 export type { CityLayer, CityLayerOptions } from './layer'
 export type { ObjectGeometryBlueprint, ViewerAppearanceMode, ViewerPickingMode } from './types'
+export type { CityLayerFilterMask } from './filter-mask'

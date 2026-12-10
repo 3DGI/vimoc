@@ -120,6 +120,41 @@ describe('Three.js geometry and layer', () => {
     expect(disposals).toBe(1)
   })
 
+  test('filter masks reuse geometry and texture in batched and validation meshes', () => {
+    for (const validation of [false, true]) {
+      const data = dataset()
+      if (validation) data.features[0].errors = [
+        { code: 203, description: 'test', id: '', info: '', cityObjectId: 'building', geometryIndex: 0, shellIndex: null, faceIndex: 0, ringIndex: null, vertexIndex: null, location: null },
+      ]
+      const layer = createCityLayer()
+      layer.setData(data)
+      const mesh = layer.group.children[0] as THREE.Mesh
+      const geometry = mesh.geometry
+      layer.setAttributeColors(colors)
+      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material
+      const shader = {
+        uniforms: {},
+        vertexShader: '#include <begin_vertex>',
+        fragmentShader: '#include <roughnessmap_fragment>',
+      } as Parameters<THREE.Material['onBeforeCompile']>[0]
+      material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+      expect(shader.fragmentShader).toContain('cityFilterPasses')
+      expect(geometry.getAttribute('shaderSurfaceId')).toBeDefined()
+      const wholeObjects = new Set(['building::building'])
+      layer.setFilterMask({ wholeObjects, surfaces: new Set(), excludedColor: '#dddddd' })
+      const texture = shader.uniforms.uCityFilterMap.value as THREE.DataTexture
+      expect(texture.image.data[4]).toBe(255)
+      layer.setFilterMask({ wholeObjects: new Set(), surfaces: new Set(), excludedColor: '#dddddd' })
+      expect(shader.uniforms.uCityFilterMap.value).toBe(texture)
+      expect(texture.image.data[4]).toBe(0)
+      expect(layer.group.children[0]).toBe(mesh)
+      expect(mesh.geometry).toBe(geometry)
+      layer.setData(data)
+      expect(shader.uniforms.uCityFilterEnabled.value).toBe(false)
+      layer.dispose()
+    }
+  })
+
   test('disposal releases owned geometry, detaches the layer and is idempotent', () => {
     const scene = new THREE.Scene(), layer = createCityLayer()
     scene.add(layer.group)

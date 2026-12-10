@@ -1,3 +1,4 @@
+import { applyFilterMaskToMaterial } from './filter-mask'
 import type { VertexInput, IndexArray } from '../cityjson-core/types'
 import * as THREE from 'three'
 import { resolveObjectGeometries } from '../cityjson-core/geometry'
@@ -197,7 +198,21 @@ export function applyBatchGeometryAttributes(
     runtime.semanticSurfaceTypeIds,
   )
 
-  const shaderSurfaceIds = new Float32Array(vertexCount)
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  geometry.setAttribute('shaderObjectId', new THREE.BufferAttribute(shaderObjectIds, 1))
+  setShaderSurfaceIds(geometry, blueprint, runtime, objectGeometry, objectKey)
+  geometry.setAttribute('semanticSurfaceTypeId', new THREE.BufferAttribute(semanticSurfaceTypeIds, 1))
+  setSelectionFaceIndexAttribute(geometry, blueprint)
+}
+
+function setShaderSurfaceIds(
+  geometry: THREE.BufferGeometry,
+  blueprint: ObjectGeometryBlueprint,
+  runtime: LayerState,
+  objectGeometry: ViewerObjectGeometry,
+  objectKey: string,
+) {
+  const shaderSurfaceIds = new Float32Array(geometry.getAttribute('position').count)
   blueprint.polygonTriangleIndices.forEach((vertices, faceIndex) => {
     const surface = objectGeometry.semanticSurfaces[faceIndex]
     if (!surface) return
@@ -207,17 +222,14 @@ export function applyBatchGeometryAttributes(
     for (const vertex of vertices) shaderSurfaceIds[vertex] = id
   })
 
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  geometry.setAttribute('shaderObjectId', new THREE.BufferAttribute(shaderObjectIds, 1))
   geometry.setAttribute('shaderSurfaceId', new THREE.BufferAttribute(shaderSurfaceIds, 1))
-  geometry.setAttribute('semanticSurfaceTypeId', new THREE.BufferAttribute(semanticSurfaceTypeIds, 1))
-  setSelectionFaceIndexAttribute(geometry, blueprint)
 }
 
 export function applyStandaloneGeometryAttributes(
   geometry: THREE.BufferGeometry,
   blueprint: ObjectGeometryBlueprint,
   runtime: LayerState,
+  objectGeometry: ViewerObjectGeometry,
   objectKey: string,
 ) {
   const vertexCount = geometry.getAttribute('position')?.count ?? 0
@@ -225,6 +237,7 @@ export function applyStandaloneGeometryAttributes(
   const shaderObjectIds = new Float32Array(vertexCount)
   shaderObjectIds.fill(shaderObjectId)
   geometry.setAttribute('shaderObjectId', new THREE.BufferAttribute(shaderObjectIds, 1))
+  setShaderSurfaceIds(geometry, blueprint, runtime, objectGeometry, objectKey)
   setSelectionFaceIndexAttribute(geometry, blueprint)
 }
 
@@ -383,6 +396,7 @@ export function buildSpatialBatches(
         runtime.semanticSurfaceSharedUniforms,
         runtime.selectionTintUniforms,
         runtime.normalColorUniforms,
+        runtime.filterMaskUniforms,
       ),
     )
     allocateBatchDuration += nowPerformance() - startedAt
@@ -528,6 +542,7 @@ export function syncBatchMaterials(runtime: LayerState) {
       runtime.semanticSurfaceSharedUniforms,
       runtime.selectionTintUniforms,
       runtime.normalColorUniforms,
+      runtime.filterMaskUniforms,
     )
   }
 }
@@ -749,7 +764,7 @@ export function buildObjectMeshPresentation(
   const { faceGroups, groupColors } = resolveObjectFaceGroups(runtime, feature, object, objectGeometry)
   const geometry = buildGroupedObjectGeometry(blueprint, faceGroups)
   const objectKey = viewerObjectKey(feature.id, object.id)
-  applyStandaloneGeometryAttributes(geometry, blueprint, runtime, objectKey)
+  applyStandaloneGeometryAttributes(geometry, blueprint, runtime, objectGeometry, objectKey)
   const semanticMode = runtime.appearanceMode === 'semantic'
   const baseMaterial = createMaterial(object.type, runtime.theme, semanticMode)
   applySelectionTintToMaterial(baseMaterial, runtime.selectionTintUniforms, semanticMode)
@@ -774,6 +789,7 @@ export function buildObjectMeshPresentation(
       Boolean(material.userData.isSemantic || material.userData.isSemanticBase),
     )
     applyNormalColorToMaterial(material, runtime.normalColorUniforms)
+    applyFilterMaskToMaterial(material, runtime.filterMaskUniforms)
   }
 
   return {
