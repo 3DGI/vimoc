@@ -13,6 +13,7 @@ import {
 } from './semanticFeatures.js';
 import { getAttributeStyle } from './attributeStyles.js';
 import { SemanticStylingPlugin } from './SemanticStylingPlugin.js';
+import { TilesetMaskLayer } from './TilesetMaskLayer.js';
 import { getBuildingNotice } from './buildingNotice.js';
 
 const STYLED_MESH_COLOR = '#ffffff';
@@ -87,6 +88,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.boundarySourceId = this.layerId + '-boundary-source';
 		this.boundaryLayerId = this.layerId + '-boundary';
 		this.maskLayerId = this.layerId + '-mask';
+		this.maskLayer = new TilesetMaskLayer( this.maskLayerId );
 		this.minTilesZoom = options.minTilesZoom ?? 0;
 		this.tilesUrl = options.tilesUrl;
 		this.fetchTiles = options.fetchTiles;
@@ -319,31 +321,10 @@ export class MapTilesViewer extends MapThreeViewer {
 		// Constrain both panning and zoom-out to the dataset. MapLibre adjusts
 		// the minimum scale to cover the viewport, including after a resize.
 		if ( this.map && this.constrainToTileset ) this.map.setMaxBounds( [[ west, south ], [ east, north ]] );
-		const centerLongitude = ( west + east ) / 2;
-		const worldWest = centerLongitude - 180;
-		const worldEast = centerLongitude + 180;
+		this.maskLayer.setBounds( { west, south, east, north } );
 		this.tilesetBoundary = {
 			type: 'FeatureCollection',
 			features: [ {
-				type: 'Feature',
-				properties: { kind: 'mask' },
-				geometry: {
-					type: 'Polygon',
-					coordinates: [[
-						[ worldWest, - 85.051129 ],
-						[ worldEast, - 85.051129 ],
-						[ worldEast, 85.051129 ],
-						[ worldWest, 85.051129 ],
-						[ worldWest, - 85.051129 ]
-					], [
-						[ west, south ],
-						[ west, north ],
-						[ east, north ],
-						[ east, south ],
-						[ west, south ]
-					]]
-				}
-			}, {
 				type: 'Feature',
 				properties: { kind: 'boundary' },
 				geometry: {
@@ -377,41 +358,34 @@ export class MapTilesViewer extends MapThreeViewer {
 			} );
 
 		}
-		const beforeId = this.map.getLayer( this.layerId ) ? this.layerId : undefined;
-		if ( ! this.map.getLayer( this.maskLayerId ) ) {
+		// Keep the draped dashed boundary before non-draped layers so MapLibre stays on one terrain RTT stack.
+		const beforeDrapedId = this.map.getLayersOrder().find( id => {
 
-			this.map.addLayer( {
-				id: this.maskLayerId,
-				type: 'fill',
-				source: this.boundarySourceId,
-				filter: [ '==', [ 'get', 'kind' ], 'mask' ],
-				paint: {
-					'fill-color': '#17212b',
-					'fill-opacity': 0.75
-				}
-			}, beforeId );
+			const type = this.map.getLayer( id ).type;
+			return id === this.layerId || type === 'symbol' || type === 'custom';
 
-		}
-		if ( ! this.map.getLayer( this.boundaryLayerId ) ) {
+		} );
+		if ( this.map.getLayer( this.boundaryLayerId ) ) {
+
+			this.map.moveLayer( this.boundaryLayerId, beforeDrapedId );
+
+		} else {
 
 			this.map.addLayer( {
 				id: this.boundaryLayerId,
 				type: 'line',
 				source: this.boundarySourceId,
-				filter: [ '==', [ 'get', 'kind' ], 'boundary' ],
 				paint: {
 					'line-color': '#2c3e50',
 					'line-dasharray': [ 2, 2 ],
 					'line-opacity': 0.9,
 					'line-width': 3
 				}
-			}, beforeId );
+			}, beforeDrapedId );
 
 		}
-		// Also restore existing overlays after a style reload. Road symbols
-		// remain below both the mask and the buildings that occlude them.
-		this.map.moveLayer( this.maskLayerId, beforeId );
-		this.map.moveLayer( this.boundaryLayerId, beforeId );
+		if ( this.map.getLayer( this.maskLayerId ) ) this.map.moveLayer( this.maskLayerId );
+		else this.map.addLayer( this.maskLayer );
 
 	}
 	initializeCameraPosition() {
@@ -683,6 +657,7 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		if ( ! this.scene || ! this.camera ) return;
 		this.clearSelection();
+		this.maskLayer.setBounds( null );
 		this.tilesetBoundary = null;
 		if ( this.map ) this.map.setMaxBounds( null );
 		const boundarySource = this.map && this.map.getSource( this.boundarySourceId );
@@ -975,6 +950,12 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		this.reinitTiles( true );
 		if ( this.debugContainer ) this.initTweakPane();
+
+	}
+	reinitBasemap() {
+
+		if ( this.map?.getStyle() && this.map.getLayer( this.maskLayerId ) ) this.map.removeLayer( this.maskLayerId );
+		super.reinitBasemap();
 
 	}
 	onModelStyleLoad() {
