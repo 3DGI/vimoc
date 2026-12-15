@@ -74,18 +74,6 @@ function findSelectableFeature( object, matches ) {
 
 }
 
-function ringSignedArea( ring ) {
-
-	let area = 0;
-	for ( let i = 0; i < ring.length - 1; i ++ ) {
-
-		area += ring[ i ][ 0 ] * ring[ i + 1 ][ 1 ] - ring[ i + 1 ][ 0 ] * ring[ i ][ 1 ];
-
-	}
-	return area / 2;
-
-}
-
 function buildBoundaryData( geometry ) {
 
 	const outerRings = geometry?.type === 'Polygon' ?
@@ -95,8 +83,7 @@ function buildBoundaryData( geometry ) {
 			[];
 	if ( outerRings.length === 0 || outerRings.some( ring => ring.length < 4 ) ) return null;
 
-	const reference = outerRings[ 0 ][ 0 ]?.[ 0 ];
-	if ( ! Number.isFinite( reference ) ) return null;
+	const reference = outerRings[ 0 ][ 0 ][ 0 ];
 	let west = Infinity;
 	let east = - Infinity;
 	let south = Infinity;
@@ -105,11 +92,7 @@ function buildBoundaryData( geometry ) {
 
 		for ( const point of ring ) {
 
-			if ( ! Array.isArray( point ) || ! Number.isFinite( point[ 0 ] ) || ! Number.isFinite( point[ 1 ] ) ) {
-
-				return null;
-
-			}
+			if ( ! Number.isFinite( point[ 0 ] ) || ! Number.isFinite( point[ 1 ] ) ) return null;
 			let lng = point[ 0 ];
 			while ( lng - reference > 180 ) lng -= 360;
 			while ( lng - reference < - 180 ) lng += 360;
@@ -121,7 +104,7 @@ function buildBoundaryData( geometry ) {
 		}
 
 	}
-	if ( ! [ west, east, south, north ].every( Number.isFinite ) || west >= east || south >= north ) return null;
+	if ( west >= east || south >= north ) return null;
 
 	const centerLongitude = ( west + east ) / 2;
 	const worldWest = centerLongitude - 180;
@@ -133,7 +116,17 @@ function buildBoundaryData( geometry ) {
 		[ worldWest, 85.051129 ],
 		[ worldWest, - 85.051129 ]
 	];
-	const holeRings = outerRings.map( ring => ringSignedArea( ring ) > 0 ? [ ...ring ].reverse() : ring );
+	const holeRings = outerRings.map( ring => {
+
+		let signedArea = 0;
+		for ( let i = 0; i < ring.length - 1; i ++ ) {
+
+			signedArea += ring[ i ][ 0 ] * ring[ i + 1 ][ 1 ] - ring[ i + 1 ][ 0 ] * ring[ i ][ 1 ];
+
+		}
+		return signedArea > 0 ? [ ...ring ].reverse() : ring;
+
+	} );
 
 	return {
 		bounds: { west, south, east, north },
@@ -424,8 +417,6 @@ export class MapTilesViewer extends MapThreeViewer {
 			const east = Math.max( ...unwrappedLongitudes );
 			const south = Math.min( ...latitudes );
 			const north = Math.max( ...latitudes );
-			if ( [ west, east, south, north ].some( value => ! Number.isFinite( value ) ) ) return;
-			if ( west >= east || south >= north ) return;
 			data = buildBoundaryData( {
 				type: 'Polygon',
 				coordinates: [[[ west, south ], [ east, south ], [ east, north ], [ west, north ], [ west, south ]]]
