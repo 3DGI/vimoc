@@ -147,3 +147,69 @@ test( 'normalizes missing property table className to null', async () => {
 	} ] );
 
 } );
+
+test( 'updateSymbolFilters records original filters once, applies within, and restores on reset', () => {
+
+	const viewer = Object.create( MapTilesViewer.prototype );
+	const filters = new Map( [
+		[ 'place_city', [ 'in', 'class', 'city', 'town' ] ],
+		[ 'road_label', undefined ]
+	] );
+	const layers = [
+		{ id: 'land', type: 'fill' },
+		{ id: 'place_city', type: 'symbol' },
+		{ id: 'road_label', type: 'symbol' }
+	];
+	const setFilterCalls = [];
+	viewer.showTilesetBoundary = true;
+	viewer.originalSymbolFilters = new Map();
+	viewer.tilesetAoiPolygon = {
+		type: 'Polygon',
+		coordinates: [[[ 4.8, 52.3 ], [ 5.0, 52.3 ], [ 5.0, 52.4 ], [ 4.8, 52.4 ], [ 4.8, 52.3 ]]]
+	};
+	viewer.map = {
+		getStyle: () => ( { layers } ),
+		getFilter: id => filters.get( id ),
+		setFilter: ( id, filter ) => {
+
+			filters.set( id, filter );
+			setFilterCalls.push( [ id, filter ] );
+
+		}
+	};
+
+	viewer.updateSymbolFilters();
+	expect( viewer.originalSymbolFilters.get( 'place_city' ) ).toEqual( [ 'in', 'class', 'city', 'town' ] );
+	expect( viewer.originalSymbolFilters.get( 'road_label' ) ).toBeUndefined();
+	expect( filters.get( 'place_city' ) ).toEqual( [
+		'all',
+		[ 'in', [ 'get', 'class' ], [ 'literal', [ 'city', 'town' ] ] ],
+		[ 'any', [ '==', [ 'geometry-type' ], 'Polygon' ], [ 'within', viewer.tilesetAoiPolygon ] ]
+	] );
+	expect( filters.get( 'road_label' ) ).toEqual( [
+		'any',
+		[ '==', [ 'geometry-type' ], 'Polygon' ],
+		[ 'within', viewer.tilesetAoiPolygon ]
+	] );
+	expect( setFilterCalls.map( ( [ id ] ) => id ) ).toEqual( [ 'place_city', 'road_label' ] );
+
+	// Calling again must reuse the saved original filter rather than nesting within expressions.
+	const secondAoi = {
+		type: 'Polygon',
+		coordinates: [[[ 4.9, 52.3 ], [ 5.1, 52.3 ], [ 5.1, 52.4 ], [ 4.9, 52.4 ], [ 4.9, 52.3 ]]]
+	};
+	viewer.tilesetAoiPolygon = secondAoi;
+	viewer.updateSymbolFilters();
+	expect( filters.get( 'place_city' ) ).toEqual( [
+		'all',
+		[ 'in', [ 'get', 'class' ], [ 'literal', [ 'city', 'town' ] ] ],
+		[ 'any', [ '==', [ 'geometry-type' ], 'Polygon' ], [ 'within', secondAoi ] ]
+	] );
+
+	// Clearing the AOI restores the original filters.
+	viewer.tilesetAoiPolygon = null;
+	viewer.updateSymbolFilters();
+	expect( filters.get( 'place_city' ) ).toEqual( [ 'in', 'class', 'city', 'town' ] );
+	expect( filters.get( 'road_label' ) ).toBeNull();
+
+} );

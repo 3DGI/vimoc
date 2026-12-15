@@ -573,9 +573,6 @@ export class MapThreeViewer {
 		}
 		this.updatePickerPosition();
 		this.scene.fog = this.enableFog ? this.fog : null;
-		gl.stencilMask( 0xff );
-		gl.clearStencil( 0 );
-		gl.clear( gl.STENCIL_BUFFER_BIT );
 		this.renderer.resetState();
 		this.renderer.render( this.scene, this.renderCamera );
 		// Sprites need the split view and projection matrices to keep a

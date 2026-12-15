@@ -1,4 +1,4 @@
-import { AlwaysStencilFunc, Box3, BufferAttribute, Color, KeepStencilOp, MathUtils, Matrix3, Matrix4, MeshLambertMaterial, ReplaceStencilOp, Sphere, Vector3 } from 'three';
+import { Box3, BufferAttribute, Color, MathUtils, Matrix3, Matrix4, MeshLambertMaterial, Sphere, Vector3 } from 'three';
 import { TilesRenderer, WGS84_ELLIPSOID } from '3d-tiles-renderer/three';
 import { LRUCache } from '3d-tiles-renderer/core';
 import { GLTFExtensionsPlugin } from '3d-tiles-renderer/three/plugins';
@@ -13,7 +13,7 @@ import {
 } from './semanticFeatures.js';
 import { getAttributeStyle } from './attributeStyles.js';
 import { SemanticStylingPlugin } from './SemanticStylingPlugin.js';
-import { TilesetMaskLayer } from './TilesetMaskLayer.js';
+import { combineWithWithinFilter } from './symbolFilter.js';
 import { getBuildingNotice } from './buildingNotice.js';
 
 const STYLED_MESH_COLOR = '#ffffff';
@@ -88,7 +88,6 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.boundarySourceId = this.layerId + '-boundary-source';
 		this.boundaryLayerId = this.layerId + '-boundary';
 		this.maskLayerId = this.layerId + '-mask';
-		this.maskLayer = new TilesetMaskLayer( this.maskLayerId );
 		this.minTilesZoom = options.minTilesZoom ?? 0;
 		this.tilesUrl = options.tilesUrl;
 		this.fetchTiles = options.fetchTiles;
@@ -109,6 +108,8 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.viewportWidth = 0;
 		this.viewportHeight = 0;
 		this.tilesetBoundary = null;
+		this.tilesetAoiPolygon = null;
+		this.originalSymbolFilters = new Map();
 		this.meshColor = '#c4c8cf';
 		this.showBuildingTiles = options.showBuildingTiles !== false;
 		this.pane = null;
@@ -321,10 +322,35 @@ export class MapTilesViewer extends MapThreeViewer {
 		// Constrain both panning and zoom-out to the dataset. MapLibre adjusts
 		// the minimum scale to cover the viewport, including after a resize.
 		if ( this.map && this.constrainToTileset ) this.map.setMaxBounds( [[ west, south ], [ east, north ]] );
-		this.maskLayer.setBounds( { west, south, east, north } );
+		const centerLongitude = ( west + east ) / 2;
+		const worldWest = centerLongitude - 180;
+		const worldEast = centerLongitude + 180;
+		this.tilesetAoiPolygon = {
+			type: 'Polygon',
+			coordinates: [[[ west, south ], [ east, south ], [ east, north ], [ west, north ], [ west, south ]]]
+		};
 		this.tilesetBoundary = {
 			type: 'FeatureCollection',
 			features: [ {
+				type: 'Feature',
+				properties: { kind: 'mask' },
+				geometry: {
+					type: 'Polygon',
+					coordinates: [[
+						[ worldWest, - 85.051129 ],
+						[ worldEast, - 85.051129 ],
+						[ worldEast, 85.051129 ],
+						[ worldWest, 85.051129 ],
+						[ worldWest, - 85.051129 ]
+					], [
+						[ west, south ],
+						[ west, north ],
+						[ east, north ],
+						[ east, south ],
+						[ west, south ]
+					]]
+				}
+			}, {
 				type: 'Feature',
 				properties: { kind: 'boundary' },
 				geometry: {
@@ -358,13 +384,31 @@ export class MapTilesViewer extends MapThreeViewer {
 			} );
 
 		}
-		// Keep the draped dashed boundary before non-draped layers so MapLibre stays on one terrain RTT stack.
+		// Keep the draped mask and dashed boundary before non-draped layers so MapLibre stays on one terrain RTT stack.
 		const beforeDrapedId = this.map.getLayersOrder().find( id => {
 
 			const type = this.map.getLayer( id ).type;
 			return id === this.layerId || type === 'symbol' || type === 'custom';
 
 		} );
+		if ( this.map.getLayer( this.maskLayerId ) ) {
+
+			this.map.moveLayer( this.maskLayerId, beforeDrapedId );
+
+		} else {
+
+			this.map.addLayer( {
+				id: this.maskLayerId,
+				type: 'fill',
+				source: this.boundarySourceId,
+				filter: [ '==', [ 'get', 'kind' ], 'mask' ],
+				paint: {
+					'fill-color': '#17212b',
+					'fill-opacity': 0.75
+				}
+			}, beforeDrapedId );
+
+		}
 		if ( this.map.getLayer( this.boundaryLayerId ) ) {
 
 			this.map.moveLayer( this.boundaryLayerId, beforeDrapedId );
@@ -375,6 +419,7 @@ export class MapTilesViewer extends MapThreeViewer {
 				id: this.boundaryLayerId,
 				type: 'line',
 				source: this.boundarySourceId,
+				filter: [ '==', [ 'get', 'kind' ], 'boundary' ],
 				paint: {
 					'line-color': '#2c3e50',
 					'line-dasharray': [ 2, 2 ],
@@ -384,8 +429,35 @@ export class MapTilesViewer extends MapThreeViewer {
 			}, beforeDrapedId );
 
 		}
-		if ( this.map.getLayer( this.maskLayerId ) ) this.map.moveLayer( this.maskLayerId );
-		else this.map.addLayer( this.maskLayer );
+		this.updateSymbolFilters();
+
+	}
+	updateSymbolFilters() {
+
+		if ( ! this.showTilesetBoundary || ! this.map || ! this.map.getStyle() ) return;
+		const layers = this.map.getStyle().layers || [];
+		for ( const layer of layers ) {
+
+			if ( layer.type !== 'symbol' ) continue;
+			if ( ! this.tilesetAoiPolygon ) {
+
+				if ( this.originalSymbolFilters.has( layer.id ) ) {
+
+					this.map.setFilter( layer.id, this.originalSymbolFilters.get( layer.id ) ?? null );
+
+				}
+				continue;
+
+			}
+			if ( ! this.originalSymbolFilters.has( layer.id ) ) {
+
+				this.originalSymbolFilters.set( layer.id, this.map.getFilter( layer.id ) );
+
+			}
+			const baseFilter = this.originalSymbolFilters.get( layer.id );
+			this.map.setFilter( layer.id, combineWithWithinFilter( baseFilter, this.tilesetAoiPolygon ) );
+
+		}
 
 	}
 	initializeCameraPosition() {
@@ -450,13 +522,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		const hasVertexColors = Boolean( object.geometry.getAttribute( 'color' ) );
 		const material = new MeshLambertMaterial( {
 			color: this.usesColormap() || hasVertexColors ? STYLED_MESH_COLOR : this.meshColor,
-			vertexColors: hasVertexColors,
-			stencilWrite: true,
-			stencilRef: 1,
-			stencilFunc: AlwaysStencilFunc,
-			stencilFail: KeepStencilOp,
-			stencilZFail: KeepStencilOp,
-			stencilZPass: ReplaceStencilOp
+			vertexColors: hasVertexColors
 		} );
 		material[ VIEWER_OWNED_MATERIAL ] = true;
 		if ( ! highlightAttribute || ! object.geometry.getAttribute( highlightAttribute ) ) return material;
@@ -663,8 +729,9 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		if ( ! this.scene || ! this.camera ) return;
 		this.clearSelection();
-		this.maskLayer.setBounds( null );
 		this.tilesetBoundary = null;
+		this.tilesetAoiPolygon = null;
+		this.updateSymbolFilters();
 		if ( this.map ) this.map.setMaxBounds( null );
 		const boundarySource = this.map && this.map.getSource( this.boundarySourceId );
 		if ( boundarySource ) boundarySource.setData( { type: 'FeatureCollection', features: [] } );
@@ -958,14 +1025,9 @@ export class MapTilesViewer extends MapThreeViewer {
 		if ( this.debugContainer ) this.initTweakPane();
 
 	}
-	reinitBasemap() {
-
-		if ( this.map?.getStyle() && this.map.getLayer( this.maskLayerId ) ) this.map.removeLayer( this.maskLayerId );
-		super.reinitBasemap();
-
-	}
 	onModelStyleLoad() {
 
+		this.originalSymbolFilters.clear();
 		this.updateTilesetBoundaryLayer();
 
 	}
