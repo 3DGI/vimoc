@@ -213,3 +213,58 @@ test( 'updateSymbolFilters records original filters once, applies within, and re
 	expect( filters.get( 'road_label' ) ).toBeNull();
 
 } );
+
+test( 'updateTilesetBoundary supports custom Polygon and MultiPolygon boundaries with CW mask holes', () => {
+
+	const ccwRing = [[ 4.8, 52.3 ], [ 5.0, 52.3 ], [ 5.0, 52.4 ], [ 4.8, 52.4 ], [ 4.8, 52.3 ]];
+	const islandTwo = [[ 5.2, 52.5 ], [ 5.4, 52.5 ], [ 5.4, 52.6 ], [ 5.2, 52.6 ], [ 5.2, 52.5 ]];
+	const viewer = Object.create( MapTilesViewer.prototype );
+	const filters = new Map( [[ 'place_city', undefined ]] );
+	let updatedLayerCalls = 0;
+	let maxBoundsCalls = [];
+	viewer.showTilesetBoundary = true;
+	viewer.constrainToTileset = true;
+	viewer.originalSymbolFilters = new Map();
+	viewer.map = {
+		getStyle: () => ( { layers: [{ id: 'place_city', type: 'symbol' }] } ),
+		getFilter: id => filters.get( id ),
+		setFilter: ( id, filter ) => filters.set( id, filter ),
+		setMaxBounds: bounds => maxBoundsCalls.push( bounds )
+	};
+	viewer.updateTilesetBoundaryLayer = () => {
+
+		updatedLayerCalls ++;
+		viewer.updateSymbolFilters();
+
+	};
+
+	const customPoly = { type: 'Polygon', coordinates: [ ccwRing ] };
+	viewer.setBoundary( customPoly );
+	expect( updatedLayerCalls ).toBe( 1 );
+	expect( viewer.tilesetBounds ).toEqual( { west: 4.8, south: 52.3, east: 5.0, north: 52.4 } );
+	expect( maxBoundsCalls.at( - 1 ) ).toEqual( [[ 4.8, 52.3 ], [ 5.0, 52.4 ]] );
+	expect( viewer.tilesetBoundary.features[ 0 ].geometry.coordinates[ 1 ] ).toEqual( [ ...ccwRing ].reverse() );
+	expect( viewer.tilesetBoundary.features[ 1 ].geometry ).toEqual( { type: 'LineString', coordinates: ccwRing } );
+	expect( filters.get( 'place_city' ) ).toEqual( [
+		'any',
+		[ '==', [ 'geometry-type' ], 'Polygon' ],
+		[ 'within', customPoly ]
+	] );
+
+	const customMulti = { type: 'MultiPolygon', coordinates: [ [ ccwRing ], [ islandTwo ] ] };
+	viewer.setBoundary( customMulti );
+	expect( viewer.tilesetBounds ).toEqual( { west: 4.8, south: 52.3, east: 5.4, north: 52.6 } );
+	expect( viewer.tilesetBoundary.features[ 0 ].geometry.coordinates ).toHaveLength( 3 );
+	expect( viewer.tilesetBoundary.features[ 0 ].geometry.coordinates[ 1 ] ).toEqual( [ ...ccwRing ].reverse() );
+	expect( viewer.tilesetBoundary.features[ 0 ].geometry.coordinates[ 2 ] ).toEqual( [ ...islandTwo ].reverse() );
+	expect( viewer.tilesetBoundary.features[ 1 ].geometry ).toEqual( {
+		type: 'MultiLineString',
+		coordinates: [ ccwRing, islandTwo ]
+	} );
+	expect( filters.get( 'place_city' ) ).toEqual( [
+		'any',
+		[ '==', [ 'geometry-type' ], 'Polygon' ],
+		[ 'within', customMulti ]
+	] );
+
+} );

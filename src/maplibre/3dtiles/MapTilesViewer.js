@@ -74,6 +74,91 @@ function findSelectableFeature( object, matches ) {
 
 }
 
+function ringSignedArea( ring ) {
+
+	let area = 0;
+	for ( let i = 0; i < ring.length - 1; i ++ ) {
+
+		area += ring[ i ][ 0 ] * ring[ i + 1 ][ 1 ] - ring[ i + 1 ][ 0 ] * ring[ i ][ 1 ];
+
+	}
+	return area / 2;
+
+}
+
+function buildBoundaryData( geometry ) {
+
+	const outerRings = geometry?.type === 'Polygon' ?
+		( geometry.coordinates?.[ 0 ] ? [ geometry.coordinates[ 0 ] ] : [] ) :
+		geometry?.type === 'MultiPolygon' ?
+			( geometry.coordinates || [] ).map( poly => poly?.[ 0 ] ).filter( Boolean ) :
+			[];
+	if ( outerRings.length === 0 || outerRings.some( ring => ring.length < 4 ) ) return null;
+
+	const reference = outerRings[ 0 ][ 0 ]?.[ 0 ];
+	if ( ! Number.isFinite( reference ) ) return null;
+	let west = Infinity;
+	let east = - Infinity;
+	let south = Infinity;
+	let north = - Infinity;
+	for ( const ring of outerRings ) {
+
+		for ( const point of ring ) {
+
+			if ( ! Array.isArray( point ) || ! Number.isFinite( point[ 0 ] ) || ! Number.isFinite( point[ 1 ] ) ) {
+
+				return null;
+
+			}
+			let lng = point[ 0 ];
+			while ( lng - reference > 180 ) lng -= 360;
+			while ( lng - reference < - 180 ) lng += 360;
+			if ( lng < west ) west = lng;
+			if ( lng > east ) east = lng;
+			if ( point[ 1 ] < south ) south = point[ 1 ];
+			if ( point[ 1 ] > north ) north = point[ 1 ];
+
+		}
+
+	}
+	if ( ! [ west, east, south, north ].every( Number.isFinite ) || west >= east || south >= north ) return null;
+
+	const centerLongitude = ( west + east ) / 2;
+	const worldWest = centerLongitude - 180;
+	const worldEast = centerLongitude + 180;
+	const worldOuterRing = [
+		[ worldWest, - 85.051129 ],
+		[ worldEast, - 85.051129 ],
+		[ worldEast, 85.051129 ],
+		[ worldWest, 85.051129 ],
+		[ worldWest, - 85.051129 ]
+	];
+	const holeRings = outerRings.map( ring => ringSignedArea( ring ) > 0 ? [ ...ring ].reverse() : ring );
+
+	return {
+		bounds: { west, south, east, north },
+		aoiPolygon: geometry,
+		featureCollection: {
+			type: 'FeatureCollection',
+			features: [ {
+				type: 'Feature',
+				properties: { kind: 'mask' },
+				geometry: {
+					type: 'Polygon',
+					coordinates: [ worldOuterRing, ...holeRings ]
+				}
+			}, {
+				type: 'Feature',
+				properties: { kind: 'boundary' },
+				geometry: outerRings.length === 1 ?
+					{ type: 'LineString', coordinates: outerRings[ 0 ] } :
+					{ type: 'MultiLineString', coordinates: outerRings }
+			} ]
+		}
+	};
+
+}
+
 export class MapTilesViewer extends MapThreeViewer {
 
 	constructor( container, options = {} ) {
@@ -93,6 +178,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.fetchTiles = options.fetchTiles;
 		this.constrainToTileset = options.constrainToTileset !== false;
 		this.showTilesetBoundary = options.showTilesetBoundary !== false;
+		this.customBoundary = options.boundary || null;
 		this.colormap = options.colormap || null;
 		this.locations = options.locations || [];
 		this.debugContainer = options.debugContainer || null;
@@ -108,6 +194,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.viewportWidth = 0;
 		this.viewportHeight = 0;
 		this.tilesetBoundary = null;
+		this.tilesetBounds = null;
 		this.tilesetAoiPolygon = null;
 		this.originalSymbolFilters = new Map();
 		this.meshColor = '#c4c8cf';
@@ -135,6 +222,19 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		this.colormap = value;
 		this.applyColormapState();
+
+	}
+	setBoundary( boundary ) {
+
+		this.customBoundary = boundary || null;
+		if ( ! this.customBoundary ) {
+
+			this.tilesetBoundary = null;
+			this.tilesetBounds = null;
+			this.tilesetAoiPolygon = null;
+
+		}
+		this.updateTilesetBoundary();
 
 	}
 	initTweakPane() {
@@ -282,89 +382,64 @@ export class MapTilesViewer extends MapThreeViewer {
 	}
 	updateTilesetBoundary() {
 
-		if ( ! this.tiles ) return;
-		const box = new Box3();
-		const transform = new Matrix4();
-		if ( ! this.tiles.getOrientedBoundingBox( box, transform ) ) return;
-		const ellipsoid = this.tiles.ellipsoid || WGS84_ELLIPSOID;
-		const longitudes = [];
-		const latitudes = [];
-		for ( const x of [ box.min.x, box.max.x ] ) {
+		let data = null;
+		if ( this.customBoundary ) {
 
-			for ( const y of [ box.min.y, box.max.y ] ) {
+			data = buildBoundaryData( this.customBoundary );
 
-				for ( const z of [ box.min.z, box.max.z ] ) {
+		} else {
 
-					const point = new Vector3( x, y, z ).applyMatrix4( transform );
-					const cartographic = ellipsoid.getPositionToCartographic( point, {} );
-					longitudes.push( MathUtils.radToDeg( cartographic.lon ) );
-					latitudes.push( MathUtils.radToDeg( cartographic.lat ) );
+			if ( ! this.tiles ) return;
+			const box = new Box3();
+			const transform = new Matrix4();
+			if ( ! this.tiles.getOrientedBoundingBox( box, transform ) ) return;
+			const ellipsoid = this.tiles.ellipsoid || WGS84_ELLIPSOID;
+			const longitudes = [];
+			const latitudes = [];
+			for ( const x of [ box.min.x, box.max.x ] ) {
+
+				for ( const y of [ box.min.y, box.max.y ] ) {
+
+					for ( const z of [ box.min.z, box.max.z ] ) {
+
+						const point = new Vector3( x, y, z ).applyMatrix4( transform );
+						const cartographic = ellipsoid.getPositionToCartographic( point, {} );
+						longitudes.push( MathUtils.radToDeg( cartographic.lon ) );
+						latitudes.push( MathUtils.radToDeg( cartographic.lat ) );
+
+					}
 
 				}
 
 			}
+			const reference = longitudes[ 0 ];
+			const unwrappedLongitudes = longitudes.map( longitude => {
+
+				while ( longitude - reference > 180 ) longitude -= 360;
+				while ( longitude - reference < - 180 ) longitude += 360;
+				return longitude;
+
+			} );
+			const west = Math.min( ...unwrappedLongitudes );
+			const east = Math.max( ...unwrappedLongitudes );
+			const south = Math.min( ...latitudes );
+			const north = Math.max( ...latitudes );
+			if ( [ west, east, south, north ].some( value => ! Number.isFinite( value ) ) ) return;
+			if ( west >= east || south >= north ) return;
+			data = buildBoundaryData( {
+				type: 'Polygon',
+				coordinates: [[[ west, south ], [ east, south ], [ east, north ], [ west, north ], [ west, south ]]]
+			} );
 
 		}
-		const reference = longitudes[ 0 ];
-		const unwrappedLongitudes = longitudes.map( longitude => {
-
-			while ( longitude - reference > 180 ) longitude -= 360;
-			while ( longitude - reference < - 180 ) longitude += 360;
-			return longitude;
-
-		} );
-		const west = Math.min( ...unwrappedLongitudes );
-		const east = Math.max( ...unwrappedLongitudes );
-		const south = Math.min( ...latitudes );
-		const north = Math.max( ...latitudes );
-		if ( [ west, east, south, north ].some( value => ! Number.isFinite( value ) ) ) return;
-		if ( west >= east || south >= north ) return;
+		if ( ! data ) return;
+		this.tilesetBounds = data.bounds;
+		this.tilesetAoiPolygon = data.aoiPolygon;
+		this.tilesetBoundary = data.featureCollection;
+		const { west, south, east, north } = data.bounds;
 		// Constrain both panning and zoom-out to the dataset. MapLibre adjusts
 		// the minimum scale to cover the viewport, including after a resize.
 		if ( this.map && this.constrainToTileset ) this.map.setMaxBounds( [[ west, south ], [ east, north ]] );
-		const centerLongitude = ( west + east ) / 2;
-		const worldWest = centerLongitude - 180;
-		const worldEast = centerLongitude + 180;
-		this.tilesetAoiPolygon = {
-			type: 'Polygon',
-			coordinates: [[[ west, south ], [ east, south ], [ east, north ], [ west, north ], [ west, south ]]]
-		};
-		this.tilesetBoundary = {
-			type: 'FeatureCollection',
-			features: [ {
-				type: 'Feature',
-				properties: { kind: 'mask' },
-				geometry: {
-					type: 'Polygon',
-					coordinates: [[
-						[ worldWest, - 85.051129 ],
-						[ worldEast, - 85.051129 ],
-						[ worldEast, 85.051129 ],
-						[ worldWest, 85.051129 ],
-						[ worldWest, - 85.051129 ]
-					], [
-						[ west, south ],
-						[ west, north ],
-						[ east, north ],
-						[ east, south ],
-						[ west, south ]
-					]]
-				}
-			}, {
-				type: 'Feature',
-				properties: { kind: 'boundary' },
-				geometry: {
-					type: 'LineString',
-					coordinates: [
-						[ west, south ],
-						[ east, south ],
-						[ east, north ],
-						[ west, north ],
-						[ west, south ]
-					]
-				}
-			} ]
-		};
 		this.updateTilesetBoundaryLayer();
 
 	}
@@ -729,12 +804,17 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		if ( ! this.scene || ! this.camera ) return;
 		this.clearSelection();
-		this.tilesetBoundary = null;
-		this.tilesetAoiPolygon = null;
-		this.updateSymbolFilters();
-		if ( this.map ) this.map.setMaxBounds( null );
-		const boundarySource = this.map && this.map.getSource( this.boundarySourceId );
-		if ( boundarySource ) boundarySource.setData( { type: 'FeatureCollection', features: [] } );
+		if ( ! this.customBoundary ) {
+
+			this.tilesetBoundary = null;
+			this.tilesetBounds = null;
+			this.tilesetAoiPolygon = null;
+			this.updateSymbolFilters();
+			if ( this.map ) this.map.setMaxBounds( null );
+			const boundarySource = this.map && this.map.getSource( this.boundarySourceId );
+			if ( boundarySource ) boundarySource.setData( { type: 'FeatureCollection', features: [] } );
+
+		}
 		this.selectionGeneration ++;
 		if ( this.tiles ) {
 
@@ -1028,7 +1108,8 @@ export class MapTilesViewer extends MapThreeViewer {
 	onModelStyleLoad() {
 
 		this.originalSymbolFilters.clear();
-		this.updateTilesetBoundaryLayer();
+		if ( this.customBoundary && ! this.tilesetBoundary ) this.updateTilesetBoundary();
+		else this.updateTilesetBoundaryLayer();
 
 	}
 	updateModelFrame() {

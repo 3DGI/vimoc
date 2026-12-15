@@ -9,11 +9,16 @@ export interface ViewerNotice {
   key?: string | null;
 }
 
+export type GeoJsonBoundary =
+  | { type: 'Polygon'; coordinates: number[][][] }
+  | { type: 'MultiPolygon'; coordinates: number[][][][] };
+
 export interface MapTilesViewerOptions extends MapThreeViewerOptions {
   tilesUrl: string;
   fetchTiles?: (url: string | URL, options?: RequestInit) => Promise<Response>;
   constrainToTileset?: boolean;
   showTilesetBoundary?: boolean;
+  boundary?: GeoJsonBoundary | null;
   colormap?: Record<string, unknown> | null;
   locations?: Array<CameraPositionInput & { name?: string }>;
   showBuildingTiles?: boolean;
@@ -40,6 +45,7 @@ export class MapTilesViewer extends MapThreeViewer<ViewerEvents> {
   cancelFeatureSelection(): void;
   setColormap(colormap: Record<string, unknown> | null): void;
   setLocations(locations: Array<CameraPositionInput & { name?: string }>): void;
+  setBoundary(boundary: GeoJsonBoundary | null): void;
   setBuildingTilesVisibility(visible: boolean): void;
 }
 
