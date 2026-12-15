@@ -289,6 +289,10 @@ export class TilesetMaskLayer {
 		gl.disable( gl.DEPTH_TEST );
 		gl.depthMask( false );
 		gl.disable( gl.CULL_FACE );
+		gl.enable( gl.STENCIL_TEST );
+		gl.stencilMask( 0x00 );
+		gl.stencilFunc( gl.EQUAL, 0, 0xff );
+		gl.stencilOp( gl.KEEP, gl.KEEP, gl.KEEP );
 
 		const { aPos } = this.locations;
 		gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
@@ -296,6 +300,7 @@ export class TilesetMaskLayer {
 		gl.vertexAttribPointer( aPos, FLOATS_PER_VERTEX, gl.FLOAT, false, 0, 0 );
 		gl.drawArrays( gl.TRIANGLES, 0, this.vertexCount );
 		gl.disableVertexAttribArray( aPos );
+		gl.disable( gl.STENCIL_TEST );
 
 	}
 	onRemove( map, gl ) {

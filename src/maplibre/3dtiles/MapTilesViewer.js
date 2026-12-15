@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, Color, MathUtils, Matrix3, Matrix4, MeshLambertMaterial, Sphere, Vector3 } from 'three';
+import { AlwaysStencilFunc, Box3, BufferAttribute, Color, KeepStencilOp, MathUtils, Matrix3, Matrix4, MeshLambertMaterial, ReplaceStencilOp, Sphere, Vector3 } from 'three';
 import { TilesRenderer, WGS84_ELLIPSOID } from '3d-tiles-renderer/three';
 import { LRUCache } from '3d-tiles-renderer/core';
 import { GLTFExtensionsPlugin } from '3d-tiles-renderer/three/plugins';
@@ -450,7 +450,13 @@ export class MapTilesViewer extends MapThreeViewer {
 		const hasVertexColors = Boolean( object.geometry.getAttribute( 'color' ) );
 		const material = new MeshLambertMaterial( {
 			color: this.usesColormap() || hasVertexColors ? STYLED_MESH_COLOR : this.meshColor,
-			vertexColors: hasVertexColors
+			vertexColors: hasVertexColors,
+			stencilWrite: true,
+			stencilRef: 1,
+			stencilFunc: AlwaysStencilFunc,
+			stencilFail: KeepStencilOp,
+			stencilZFail: KeepStencilOp,
+			stencilZPass: ReplaceStencilOp
 		} );
 		material[ VIEWER_OWNED_MATERIAL ] = true;
 		if ( ! highlightAttribute || ! object.geometry.getAttribute( highlightAttribute ) ) return material;

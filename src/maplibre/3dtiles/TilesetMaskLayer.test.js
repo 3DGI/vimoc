@@ -17,6 +17,9 @@ function createMockGl() {
 		ONE_MINUS_SRC_ALPHA: 0x0303,
 		DEPTH_TEST: 0x0B71,
 		CULL_FACE: 0x0B44,
+		STENCIL_TEST: 0x0B90,
+		EQUAL: 0x0202,
+		KEEP: 0x1E00,
 		createShader: mock( () => ( {} ) ),
 		shaderSource: mock(),
 		compileShader: mock(),
@@ -40,6 +43,9 @@ function createMockGl() {
 		disable: mock(),
 		blendFunc: mock(),
 		depthMask: mock(),
+		stencilMask: mock(),
+		stencilFunc: mock(),
+		stencilOp: mock(),
 		enableVertexAttribArray: mock(),
 		disableVertexAttribArray: mock(),
 		vertexAttribPointer: mock(),
@@ -90,7 +96,12 @@ test( 'renders without depth testing or depth writes and cleans up listeners and
 	layer.render( gl, { defaultProjectionData: { mainMatrix: identity } } );
 	expect( gl.disable ).toHaveBeenCalledWith( gl.DEPTH_TEST );
 	expect( gl.depthMask ).toHaveBeenCalledWith( false );
+	expect( gl.enable ).toHaveBeenCalledWith( gl.STENCIL_TEST );
+	expect( gl.stencilMask ).toHaveBeenCalledWith( 0x00 );
+	expect( gl.stencilFunc ).toHaveBeenCalledWith( gl.EQUAL, 0, 0xff );
+	expect( gl.stencilOp ).toHaveBeenCalledWith( gl.KEEP, gl.KEEP, gl.KEEP );
 	expect( gl.drawArrays ).toHaveBeenCalledWith( gl.TRIANGLES, 0, 24 );
+	expect( gl.disable ).toHaveBeenCalledWith( gl.STENCIL_TEST );
 
 	layer.onRemove( map, gl );
 	expect( Object.keys( listeners ) ).toHaveLength( 0 );
