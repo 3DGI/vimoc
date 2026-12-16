@@ -21,7 +21,7 @@ function makeViewer() {
 		showBuildingTiles: true,
 		modelRoots: new WeakMap(),
 		selectionGeneration: 0,
-		tiles: { group: new Group(), root: {}, loadProgress: 0 },
+		tiles: { group: new Group(), root: {}, loadProgress: 0, visibleTiles: new Set(), stats: {} },
 		events: [],
 		emit( name, payload ) { this.events.push( [ name, payload ] ); },
 		removeMarker() { this.markerRemoved = true; },
@@ -266,6 +266,40 @@ test( 'updateTilesetBoundary supports custom Polygon and MultiPolygon boundaries
 		[ '==', [ 'geometry-type' ], 'Polygon' ],
 		[ 'within', customMulti ]
 	] );
+
+} );
+
+test( 'shows the zoom hint only while zoom hides the buildings', () => {
+
+	const viewer = makeViewer();
+	viewer.tiles.loadProgress = 1;
+	viewer.buildingsVisible = false;
+	viewer.refreshBuildingNotice();
+	expect( viewer.events.at( - 1 ) ).toEqual( [ 'notice', { visible: true, key: 'viewer.zoomInForBuildings' } ] );
+
+	viewer.buildingsVisible = true;
+	viewer.refreshBuildingNotice();
+	expect( viewer.events.at( - 1 ) ).toEqual( [ 'notice', { visible: false, key: null } ] );
+
+} );
+
+test( 'shows loading while tile work remains, including after the first building appears', () => {
+
+	const viewer = makeViewer();
+	viewer.tiles.loadProgress = 1;
+	viewer.tiles.processNodeQueue = { running: true };
+	viewer.refreshBuildingNotice();
+	expect( viewer.events.at( - 1 ) ).toEqual( [ 'notice', { visible: true, key: 'viewer.loadingBuildings' } ] );
+
+	const mesh = addTile( viewer, assetCode );
+	mesh.geometry.setAttribute( 'position', new BufferAttribute( new Float32Array( [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ] ), 3 ) );
+	viewer.tiles.visibleTiles.add( { engineData: { scene: mesh } } );
+	viewer.refreshBuildingNotice();
+	expect( viewer.events.at( - 1 ) ).toEqual( [ 'notice', { visible: true, key: 'viewer.loadingBuildings' } ] );
+
+	viewer.tiles.processNodeQueue.running = false;
+	viewer.refreshBuildingNotice();
+	expect( viewer.events.at( - 1 ) ).toEqual( [ 'notice', { visible: false, key: null } ] );
 
 } );
 

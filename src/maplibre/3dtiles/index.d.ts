@@ -56,7 +56,7 @@ export function resolveLocalizedText(value: unknown, locale?: string, fallback?:
 export function getAttributeStyle(colormap: Record<string, unknown> | null): Record<string, unknown>;
 export function getAttributeLegend(colormap: Record<string, unknown> | null, locale?: string): Array<Record<string, unknown>>;
 export function resolveColormapTitle(colormap: Record<string, unknown> | null, locale?: string): string;
-export function getBuildingNotice(tiles: unknown, enabled: boolean, error: unknown): string | null;
+export function getBuildingNotice(tiles: unknown, enabled: boolean, error: unknown, pendingModelLoads?: number): string | null;
 export function getWorldFrame(...args: unknown[]): unknown;
 export function setEcefToLocalFrame(...args: unknown[]): unknown;
 export function getSurfacePoint(...args: unknown[]): unknown;

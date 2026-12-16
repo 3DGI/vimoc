@@ -14,7 +14,7 @@ import {
 import { getAttributeStyle } from './attributeStyles.js';
 import { SemanticStylingPlugin } from './SemanticStylingPlugin.js';
 import { combineWithWithinFilter } from './symbolFilter.js';
-import { getBuildingNotice } from './buildingNotice.js';
+import { getBuildingNotice, isTilesLoading } from './buildingNotice.js';
 
 const STYLED_MESH_COLOR = '#ffffff';
 const BUILDING_ERROR_TARGET = 48;
@@ -183,7 +183,6 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.buildingsVisible = true;
 		this.locationTimer = null;
 		this.startupLocationVisible = false;
-		this.zoomNoticeVisible = false;
 		this.viewportWidth = 0;
 		this.viewportHeight = 0;
 		this.tilesetBoundary = null;
@@ -719,14 +718,7 @@ export class MapTilesViewer extends MapThreeViewer {
 	}
 	isTilesLoading() {
 
-		const tiles = this.tiles;
-		if ( ! tiles || ! tiles.root ) return true;
-		if ( tiles.loadProgress < 1 || tiles.isLoading || this.pendingModelLoads > 0 ) return true;
-		return Boolean(
-			tiles.downloadQueue?.running ||
-			tiles.parseQueue?.running ||
-			tiles.processNodeQueue?.running
-		);
+		return isTilesLoading( this.tiles, this.pendingModelLoads );
 
 	}
 	scanFeatureSelection( selection ) {
@@ -1070,12 +1062,10 @@ export class MapTilesViewer extends MapThreeViewer {
 	}
 	refreshBuildingNotice() {
 
-		const message = this.showBuildingTiles ?
-			getBuildingNotice( this.tiles, this.buildingsVisible, this.tilesError ) : null;
-		const visible = Boolean( message );
-		this.zoomNoticeVisible = visible;
 		if ( this.startupLocationVisible ) return;
-		this.emit( 'notice', { visible, key: message } );
+		const message = this.showBuildingTiles ?
+			getBuildingNotice( this.tiles, this.buildingsVisible, this.tilesError, this.pendingModelLoads ) : null;
+		this.emit( 'notice', { visible: Boolean( message ), key: message } );
 
 	}
 	updateBuildingVisibility() {
