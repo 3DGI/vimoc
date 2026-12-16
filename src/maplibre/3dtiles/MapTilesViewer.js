@@ -18,7 +18,6 @@ import { getBuildingNotice } from './buildingNotice.js';
 
 const STYLED_MESH_COLOR = '#ffffff';
 const BUILDING_ERROR_TARGET = 48;
-const FEATURE_SELECTION_TIMEOUT = 15000;
 const FEATURE_SELECTION_SETTLE_TIME = 450;
 const BUILDING_TILE_PRIORITY = 2;
 const MOBILE_TILE_CACHE_MIN_BYTES = 64 * 1024 * 1024;
@@ -179,6 +178,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.tiles = null;
 		this.selectedObject = null;
 		this.featureSelection = null;
+		this.pendingModelLoads = 0;
 		this.modelRoots = new WeakMap();
 		this.buildingsVisible = true;
 		this.locationTimer = null;
@@ -696,8 +696,7 @@ export class MapTilesViewer extends MapThreeViewer {
 				matches,
 				resolve,
 				scanned: new WeakSet(),
-				settled: null,
-				timeout: setTimeout( () => this.finishFeatureSelection( 'unavailable' ), FEATURE_SELECTION_TIMEOUT )
+				settled: null
 			};
 			this.requestRender();
 
@@ -714,27 +713,26 @@ export class MapTilesViewer extends MapThreeViewer {
 		const selection = this.featureSelection;
 		if ( ! selection ) return;
 		this.featureSelection = null;
-		clearTimeout( selection.timeout );
 		clearTimeout( selection.settled );
 		selection.resolve( status );
 
 	}
-	updateFeatureSelection() {
+	isTilesLoading() {
 
-		const selection = this.featureSelection;
-		if ( ! selection ) return;
-		if ( this.tilesError || ! this.showBuildingTiles ) {
+		const tiles = this.tiles;
+		if ( ! tiles || ! tiles.root ) return true;
+		if ( tiles.loadProgress < 1 || tiles.isLoading || this.pendingModelLoads > 0 ) return true;
+		return Boolean(
+			tiles.downloadQueue?.running ||
+			tiles.parseQueue?.running ||
+			tiles.processNodeQueue?.running
+		);
 
-			this.finishFeatureSelection( 'unavailable' );
-			return;
+	}
+	scanFeatureSelection( selection ) {
 
-		}
-
-		if ( ! this.tiles.root || ! this.cameraReady || this.pendingCamera || this.applyingCameraPosition ) return;
-
-		// The renderer group contains the visible tile scenes. Wait for viewer
-		// materials before scanning a mesh so the selection can use its shader.
-		if ( this.buildingsVisible ) this.tiles.group.traverseVisible( object => {
+		if ( ! this.buildingsVisible ) return;
+		this.tiles.group.traverseVisible( object => {
 
 			if ( this.featureSelection !== selection || ! object.isMesh ||
 				! this.modelRoots.has( object ) || selection.scanned.has( object ) ) return;
@@ -765,9 +763,27 @@ export class MapTilesViewer extends MapThreeViewer {
 			} );
 
 		} );
+
+	}
+	updateFeatureSelection() {
+
+		const selection = this.featureSelection;
+		if ( ! selection ) return;
+		if ( this.tilesError || ! this.showBuildingTiles ) {
+
+			this.finishFeatureSelection( 'unavailable' );
+			return;
+
+		}
+
+		if ( ! this.tiles.root || ! this.cameraReady || this.pendingCamera || this.applyingCameraPosition ) return;
+
+		// The renderer group contains the visible tile scenes. Wait for viewer
+		// materials before scanning a mesh so the selection can use its shader.
+		this.scanFeatureSelection( selection );
 		if ( this.featureSelection !== selection ) return;
 
-		if ( this.tiles.loadProgress < 1 ) {
+		if ( this.isTilesLoading() ) {
 
 			clearTimeout( selection.settled );
 			selection.settled = null;
@@ -776,15 +792,19 @@ export class MapTilesViewer extends MapThreeViewer {
 
 			selection.settled = setTimeout( () => {
 
-				if ( this.featureSelection === selection && this.tiles.loadProgress === 1 ) {
+				selection.settled = null;
+				if ( this.featureSelection !== selection ) return;
+				if ( this.tilesError || ! this.showBuildingTiles ) {
 
 					this.finishFeatureSelection( 'unavailable' );
-
-				} else {
-
-					selection.settled = null;
+					return;
 
 				}
+
+				if ( ! this.tiles?.root || ! this.cameraReady || this.pendingCamera || this.applyingCameraPosition ) return;
+				this.scanFeatureSelection( selection );
+				if ( this.featureSelection !== selection ) return;
+				if ( ! this.isTilesLoading() ) this.finishFeatureSelection( 'unavailable' );
 
 			}, FEATURE_SELECTION_SETTLE_TIME );
 
@@ -814,6 +834,7 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		}
 
+		this.pendingModelLoads = 0;
 		this.tilesError = null;
 		this.emit( 'tiles-error', null );
 		this.buildingsVisible = this.showBuildingTiles;
@@ -859,13 +880,24 @@ export class MapTilesViewer extends MapThreeViewer {
 		const invalidate = () => this.requestRender();
 		tiles.addEventListener( 'needs-update', invalidate );
 		tiles.addEventListener( 'needs-render', invalidate );
+		tiles.addEventListener( 'tiles-load-end', invalidate );
 		tiles.addEventListener( 'load-model', event => {
 
+			this.pendingModelLoads ++;
 			// Styling runs asynchronously. Wait until the color attribute exists before
 			// creating the viewer-owned materials that consume it.
 			Promise.resolve().then( () => {
 
-				if ( this.tiles === tiles ) this.handleLoadModel( event );
+				if ( this.tiles !== tiles ) return;
+				try {
+
+					this.handleLoadModel( event );
+
+				} finally {
+
+					this.pendingModelLoads = Math.max( 0, this.pendingModelLoads - 1 );
+
+				}
 
 			} );
 

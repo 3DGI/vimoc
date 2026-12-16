@@ -695,6 +695,7 @@ export class MapThreeViewer {
 			this.cameraApplyTimer = null;
 			this.applyingCameraPosition = false;
 			this.scheduleCameraUpdate();
+			this.requestRender();
 
 		}, 0 );
 		if ( position.placeMarker === true || position.placeMarker === 'true' ) {

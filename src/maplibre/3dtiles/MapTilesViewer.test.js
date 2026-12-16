@@ -268,3 +268,50 @@ test( 'updateTilesetBoundary supports custom Polygon and MultiPolygon boundaries
 	] );
 
 } );
+
+test( 'selectFeature waits while tiles.isLoading, queues, or pendingModelLoads are active', async () => {
+
+	const viewer = makeViewer();
+	viewer.tiles.loadProgress = 1;
+	viewer.tiles.isLoading = true;
+	viewer.tiles.processNodeQueue = { running: true };
+	viewer.pendingModelLoads = 1;
+
+	let status = 'pending';
+	const pending = viewer.selectFeature( matchesAsset( 'NL.IMBAG.Pand.9' ) )
+		.then( result => {
+
+			status = result;
+			return result;
+
+		} );
+
+	viewer.updateFeatureSelection();
+	expect( viewer.featureSelection.settled ).toBeNull();
+
+	await new Promise( resolve => setTimeout( resolve, 500 ) );
+	expect( status ).toBe( 'pending' );
+
+	viewer.tiles.isLoading = false;
+	viewer.tiles.processNodeQueue.running = false;
+	viewer.pendingModelLoads = 0;
+	addTile( viewer, 'NL.IMBAG.Pand.9' );
+	viewer.updateFeatureSelection();
+
+	expect( await pending ).toBe( 'selected' );
+
+} );
+
+test( 'selectFeature resolves unavailable only after loading finishes with no matching feature', async () => {
+
+	const viewer = makeViewer();
+	viewer.tiles.loadProgress = 1;
+	viewer.tiles.isLoading = false;
+
+	const pending = viewer.selectFeature( ( { attributes } ) => attributes.identificatie === 'missing' );
+	viewer.updateFeatureSelection();
+	expect( viewer.featureSelection.settled ).not.toBeNull();
+
+	expect( await pending ).toBe( 'unavailable' );
+
+} );
