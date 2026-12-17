@@ -349,3 +349,20 @@ test( 'selectFeature resolves unavailable only after loading finishes with no ma
 	expect( await pending ).toBe( 'unavailable' );
 
 } );
+
+test( 'selectFeature waits for the response body after the download queue goes idle', async () => {
+
+	const viewer = makeViewer();
+	viewer.tiles.loadProgress = 1;
+	viewer.tiles.stats.downloading = 1;
+
+	const pending = viewer.selectFeature( matchesAsset( assetCode ) );
+	viewer.updateFeatureSelection();
+	expect( viewer.featureSelection.settled ).toBeNull();
+
+	viewer.tiles.stats.downloading = 0;
+	addTile( viewer, assetCode );
+	viewer.updateFeatureSelection();
+	expect( await pending ).toBe( 'selected' );
+
+} );

@@ -1,6 +1,8 @@
 export function isTilesLoading( tiles, pendingModelLoads ) {
 
 	if ( ! tiles?.root ) return true;
+	// The download queue can go idle after headers arrive while the response body is still being read.
+	if ( tiles.stats?.downloading > 0 ) return true;
 	if ( tiles.loadProgress < 1 || tiles.isLoading || pendingModelLoads > 0 ) return true;
 	return Boolean(
 		tiles.downloadQueue?.running ||
