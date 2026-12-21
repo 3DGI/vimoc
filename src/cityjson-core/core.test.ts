@@ -2,7 +2,7 @@ import { vertexAt } from './buffers'
 import { describe, expect, test } from 'bun:test'
 import { collectAttributeValues } from './attributes'
 import { resolveObjectGeometries } from './geometry'
-import { loadCityJsonFromFile } from './io'
+import { classifyJsonFile, loadCityJsonFromFile } from './io'
 import { combineViewerDatasets, parseCityJson, parseCityJsonSequence } from './parse'
 import { getDatasetCrs, reprojectDataset } from './reproject'
 import type { CityJsonReprojection } from './reproject'
@@ -112,6 +112,20 @@ describe('standalone CityJSON core', () => {
     expect([...collectAttributeValues(dataset, 'flag', true)].map(entry => entry[1])).toEqual([false, false])
     expect([...collectAttributeValues(dataset, 'absent', true)].map(entry => entry[1])).toEqual([null, null])
   })
+})
+
+test('accepts a UTF-8 BOM in CityJSON documents and sequences', async () => {
+  const documentText = '\uFEFF' + JSON.stringify(document)
+  const sequenceText = '\uFEFF' + [
+    JSON.stringify({ type: 'CityJSON', version: document.version, transform: document.transform }),
+    JSON.stringify({ type: 'CityJSONFeature', id: 'parent', CityObjects: document.CityObjects, vertices: document.vertices }),
+  ].join('\n')
+
+  expect(parseCityJson(documentText, 'document').features).toHaveLength(1)
+  expect(parseCityJson(sequenceText, 'sequence').features).toHaveLength(1)
+  expect(parseCityJsonSequence(sequenceText, 'sequence').features[0]?.id).toBe('parent')
+  expect(await classifyJsonFile(new File([documentText], 'document.city.json'))).toBe('cityjson')
+  expect(await classifyJsonFile(new File([documentText], 'document.city.json'), async () => documentText)).toBe('cityjson')
 })
 
 test('reprojection runs after decoding and derives consistent bounds for documents and sequences', () => {
