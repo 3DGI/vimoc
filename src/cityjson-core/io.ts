@@ -82,7 +82,7 @@ export async function loadCityJsonFromFile(
 export async function classifyJsonFile(file: File, readText = readFileText): Promise<'cityjson' | 'validation-report' | 'unknown'> {
   let parsed: unknown
   try {
-    parsed = JSON.parse(await readText(file)) as unknown
+    parsed = JSON.parse((await readText(file)).replace(/^\uFEFF/, '')) as unknown
   } catch {
     return 'unknown'
   }

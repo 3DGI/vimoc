@@ -93,6 +93,10 @@ function hasNonWhitespace(text: string) {
   return /\S/.test(text)
 }
 
+function stripBom(text: string) {
+  return text.replace(/^\uFEFF/, '')
+}
+
 export function parseCityJson(text: string, sourceName: string, options: CityJsonParseOptions = {}): ViewerDataset {
   return parseCityJsonForSource(text, sourceName, options.kind ?? 'auto', options)
 }
@@ -104,6 +108,7 @@ function parseCityJsonForSource(
   options: CityJsonParseOptions,
 ): ViewerDataset {
   return measurePerformance('cjvis:cityjson:parse-total', () => {
+    text = stripBom(text)
     if (!hasNonWhitespace(text)) {
       throw new Error('CityJSON input is empty.')
     }
@@ -146,7 +151,7 @@ function parseCityJsonForSource(
 
 export function parseCityJsonSequence(text: string, sourceName: string, options: CityJsonParseOptions = {}): ViewerDataset {
   return measurePerformance('cjvis:cityjsonseq:parse-total', () => {
-    const lines = measurePerformance('cjvis:cityjsonseq:split-lines', () => text.split(/\r?\n/))
+    const lines = measurePerformance('cjvis:cityjsonseq:split-lines', () => stripBom(text).split(/\r?\n/))
     const headerLineIndex = lines.findIndex(hasNonWhitespace)
 
     if (headerLineIndex < 0) {
