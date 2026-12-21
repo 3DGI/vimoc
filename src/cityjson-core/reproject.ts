@@ -13,7 +13,7 @@ export function readReferenceSystem(metadata: ViewerDataset['metadata']): string
   const value = metadata?.referenceSystem
   if (typeof value !== 'string' || !value.trim()) return null
   const name = value.trim()
-  const epsg = /^(?:EPSG:|https?:\/\/www\.opengis\.net\/def\/crs\/EPSG\/[^/]+\/)(\d+)$/i.exec(name)
+  const epsg = /^(?:EPSG:|https?:\/\/www\.opengis\.net\/def\/crs\/EPSG\/[^/]+\/|urn:ogc:def:crs:EPSG:[^:]*:)(\d+)$/i.exec(name)
   return epsg ? `EPSG:${epsg[1]}` : name
 }
 
