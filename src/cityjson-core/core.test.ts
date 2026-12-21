@@ -4,7 +4,7 @@ import { collectAttributeValues } from './attributes'
 import { resolveObjectGeometries } from './geometry'
 import { loadCityJsonFromFile } from './io'
 import { combineViewerDatasets, parseCityJson, parseCityJsonSequence } from './parse'
-import { getDatasetCrs, reprojectDataset } from './reproject'
+import { getDatasetCrs, readReferenceSystem, reprojectDataset } from './reproject'
 import type { CityJsonReprojection } from './reproject'
 
 const document = {
@@ -112,6 +112,14 @@ describe('standalone CityJSON core', () => {
     expect([...collectAttributeValues(dataset, 'flag', true)].map(entry => entry[1])).toEqual([false, false])
     expect([...collectAttributeValues(dataset, 'absent', true)].map(entry => entry[1])).toEqual([null, null])
   })
+})
+
+test('normalizes OGC URN and URL EPSG reference systems', () => {
+  expect(readReferenceSystem({ referenceSystem: 'urn:ogc:def:crs:EPSG::7415' })).toBe('EPSG:7415')
+  expect(readReferenceSystem({ referenceSystem: 'urn:ogc:def:crs:EPSG:0:28992' })).toBe('EPSG:28992')
+  expect(readReferenceSystem({ referenceSystem: 'https://www.opengis.net/def/crs/EPSG/0/28992' })).toBe('EPSG:28992')
+  expect(readReferenceSystem({ referenceSystem: 'EPSG:7415' })).toBe('EPSG:7415')
+  expect(readReferenceSystem({ referenceSystem: 'urn:ogc:def:crs:OGC:1.3:CRS84' })).toBe('urn:ogc:def:crs:OGC:1.3:CRS84')
 })
 
 test('reprojection runs after decoding and derives consistent bounds for documents and sequences', () => {
