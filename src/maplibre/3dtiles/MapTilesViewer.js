@@ -24,6 +24,12 @@ const MOBILE_TILE_CACHE_MIN_BYTES = 64 * 1024 * 1024;
 const MOBILE_TILE_CACHE_MAX_BYTES = 128 * 1024 * 1024;
 const pickerNormalMatrix = new Matrix3();
 const VIEWER_OWNED_MATERIAL = Symbol( 'viewer-owned-material' );
+const textDecoder = new TextDecoder();
+const STRING_OFFSET_ARRAYS = {
+	UINT8: Uint8Array,
+	UINT16: Uint16Array,
+	UINT32: Uint32Array
+};
 
 class TileRequestPriorityPlugin {
 
@@ -42,6 +48,88 @@ class TileRequestPriorityPlugin {
 
 }
 
+function hasFeatureId( featureIds, targetId ) {
+
+	for ( let index = 0; index < featureIds.count; index ++ ) {
+
+		if ( featureIds.getX( index ) === targetId ) return true;
+
+	}
+
+	return false;
+
+}
+
+function createPropertyReader( table, name ) {
+
+	const property = table.properties[ name ];
+	const OffsetArray = STRING_OFFSET_ARRAYS[ property.stringOffsetType ];
+	const valueBuffer = table.data?.[ property.values ];
+	const offsetBuffer = table.data?.[ property.stringOffsets ];
+	if (
+		property.type === 'STRING' &&
+		! property.array &&
+		property.stringOffsets != null &&
+		table.definition?.properties?.[ name ] &&
+		OffsetArray &&
+		valueBuffer instanceof ArrayBuffer &&
+		offsetBuffer instanceof ArrayBuffer
+	) {
+
+		const bytes = new Uint8Array( valueBuffer );
+		const offsets = new OffsetArray( offsetBuffer );
+		return id => {
+
+			const value = textDecoder.decode( bytes.subarray( offsets[ id ], offsets[ id + 1 ] ) );
+			return property.resolveNoData ? property.resolveNoData( value ) : value;
+
+		};
+
+	}
+
+	return id => table.getPropertyValue( name, id );
+
+}
+
+function findFeatureInTable( structuralMetadata, table, tableIndex, featureClass, featureIds, info, attribute, matches ) {
+
+	const { properties } = table;
+	const readers = new Map();
+	let currentId = - 1;
+
+	const attributes = new Proxy( Object.create( null ), {
+		get( _, prop ) {
+
+			if ( typeof prop !== 'string' || ! ( prop in properties ) ) return undefined;
+			let reader = readers.get( prop );
+			if ( ! reader ) {
+
+				reader = createPropertyReader( table, prop );
+				readers.set( prop, reader );
+
+			}
+
+			return reader( currentId );
+
+		},
+		has: ( _, prop ) => typeof prop === 'string' && prop in properties
+	} );
+
+	for ( let featureId = 0; featureId < table.count; featureId ++ ) {
+
+		if ( featureId === info.nullFeatureId ) continue;
+		currentId = featureId;
+		if ( ! matches( { featureId, featureClass, attributes } ) ) continue;
+		if ( ! hasFeatureId( featureIds, featureId ) ) continue;
+		const fullAttributes = structuralMetadata.getPropertyTableData( tableIndex, featureId );
+		return { featureId, featureClass, attributes: fullAttributes, highlightAttribute: attribute };
+
+	}
+
+	return null;
+
+}
+
 // Read the same property table and feature IDs used for a click pick.
 function findSelectableFeature( object, matches ) {
 
@@ -57,6 +145,15 @@ function findSelectableFeature( object, matches ) {
 	if ( ! info || info.propertyTable == null ) return null;
 
 	const featureClass = structuralMetadata.getPropertyTableInfo( info.propertyTable ).className || null;
+	const table = structuralMetadata.tableAccessors?.[ info.propertyTable ];
+	if ( table?.properties && typeof table.getPropertyValue === 'function' ) {
+
+		return findFeatureInTable(
+			structuralMetadata, table, info.propertyTable, featureClass, featureIds, info, attribute, matches
+		);
+
+	}
+
 	const visited = new Set();
 	for ( let index = 0; index < featureIds.count; index ++ ) {
 

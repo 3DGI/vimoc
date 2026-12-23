@@ -366,3 +366,89 @@ test( 'selectFeature waits for the response body after the download queue goes i
 	expect( await pending ).toBe( 'selected' );
 
 } );
+
+test( 'selectFeature scans tableAccessors lazily without reading full rows or vertices on misses', async () => {
+
+	const viewer = makeViewer();
+	const encoder = new TextEncoder();
+	const makeTableMeta = codes => {
+
+		const chunks = codes.map( code => encoder.encode( code ) );
+		const values = new Uint8Array( chunks.reduce( ( sum, chunk ) => sum + chunk.length, 0 ) );
+		const offsets = new Uint32Array( codes.length + 1 );
+		chunks.reduce( ( cursor, chunk, i ) => {
+
+			values.set( chunk, cursor );
+			offsets[ i + 1 ] = cursor + chunk.length;
+			return offsets[ i + 1 ];
+
+		}, 0 );
+
+		const fullRowReads = [];
+		const propertyReads = [];
+		const table = {
+			count: codes.length,
+			data: [ values.buffer, offsets.buffer ],
+			definition: { properties: { assetCode: {}, heavy: {} } },
+			properties: {
+				assetCode: { type: 'STRING', array: false, values: 0, stringOffsets: 1, stringOffsetType: 'UINT32' },
+				heavy: { type: 'STRING', array: false, stringOffsets: null }
+			},
+			getPropertyValue( name, id ) {
+
+				propertyReads.push( [ name, id ] );
+				return `heavy-${ id }`;
+
+			}
+		};
+		return {
+			fullRowReads,
+			propertyReads,
+			structuralMetadata: {
+				tableAccessors: [ table ],
+				getPropertyTableInfo: () => ( { className: 'bridge' } ),
+				getPropertyTableData: ( _, id ) => {
+
+					fullRowReads.push( id );
+					return { assetCode: codes[ id ], heavy: `heavy-${ id }` };
+
+				}
+			}
+		};
+
+	};
+
+	const addTableMesh = ( ids, structuralMetadata ) => {
+
+		const mesh = addTile( viewer, '' );
+		mesh.geometry.setAttribute( '_feature_id_0', new BufferAttribute( new Float32Array( ids ), 1 ) );
+		mesh.userData.structuralMetadata = structuralMetadata;
+		return mesh;
+
+	};
+
+	const missMeta = makeTableMeta( [ 'a', 'b', 'c' ] );
+	const missMesh = addTableMesh( [ 0, 1, 2 ], missMeta.structuralMetadata );
+	const missAttr = missMesh.geometry.getAttribute( '_feature_id_0' );
+	let missVertexReads = 0;
+	const origGetX = missAttr.getX.bind( missAttr );
+	missAttr.getX = index => ( missVertexReads ++, origGetX( index ) );
+
+	// Two primitives sharing one table: first only owns featureId 0, second owns featureId 1.
+	const sharedMeta = makeTableMeta( [ 'other-bridge', assetCode ] );
+	const firstShared = addTableMesh( [ 0, 0 ], sharedMeta.structuralMetadata );
+	const secondShared = addTableMesh( [ 1, 1 ], sharedMeta.structuralMetadata );
+
+	const pending = viewer.selectFeature( matchesAsset( assetCode ) );
+	viewer.updateFeatureSelection();
+
+	expect( await pending ).toBe( 'selected' );
+	expect( missVertexReads ).toBe( 0 );
+	expect( missMeta.fullRowReads ).toEqual( [] );
+	expect( missMeta.propertyReads ).toEqual( [] );
+	expect( sharedMeta.fullRowReads ).toEqual( [ 1 ] );
+	expect( sharedMeta.propertyReads ).toEqual( [] );
+	expect( firstShared.material.userData.highlightedFeatureId.value ).toBe( - 1 );
+	expect( secondShared.material.userData.highlightedFeatureId.value ).toBe( 1 );
+
+} );
