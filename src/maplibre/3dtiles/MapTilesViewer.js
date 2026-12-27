@@ -279,6 +279,7 @@ export class MapTilesViewer extends MapThreeViewer {
 		this.modelRoots = new WeakMap();
 		this.buildingsVisible = true;
 		this.locationTimer = null;
+		this.startupLocation = null;
 		this.startupLocationVisible = false;
 		this.viewportWidth = 0;
 		this.viewportHeight = 0;
@@ -622,40 +623,36 @@ export class MapTilesViewer extends MapThreeViewer {
 		}
 
 	}
-	initializeCameraPosition() {
+	getStartupCamera() {
 
-		if ( this.initialCameraSet ) return;
-		this.initialCameraSet = true;
-		const initialCamera = readCameraPosition( this.initialCamera );
-		if ( initialCamera ) {
+		const initialCamera = super.getStartupCamera();
+		if ( initialCamera ) return initialCamera;
+		const locations = this.locations.filter( readCameraPosition );
+		if ( locations.length === 0 ) return null;
+		const location = locations[ locations.length * Math.random() << 0 ];
+		this.startupLocation = location;
+		return location;
 
-			this.setCameraPosition( initialCamera );
-			return;
+	}
+	setCameraPosition( value ) {
 
-		}
+		if ( value !== this.startupLocation ) this.startupLocation = null;
+		super.setCameraPosition( value );
 
-		if ( this.locations.length === 0 ) {
+	}
+	showStartupLocationNotice() {
 
-			this.setCameraFromTilesBounds();
-			return;
+		const location = this.startupLocation;
+		this.startupLocation = null;
+		if ( typeof location?.name !== 'string' || ! location.name ) return;
+		this.emit( 'notice', { visible: true, text: location.name } );
+		this.startupLocationVisible = true;
 
-		}
-
-		const location = this.locations[ this.locations.length * Math.random() << 0 ];
-		if ( typeof location.name === 'string' && location.name ) {
-
-			this.emit( 'notice', { visible: true, text: location.name } );
-			this.startupLocationVisible = true;
-
-		}
-		this.setCameraPosition( location );
-
-		if ( ! this.startupLocationVisible ) return;
 		const started = Date.now();
 		this.locationTimer = window.setInterval( () => {
 
 			const elapsed = Date.now() - started;
-			const stop = ( this.tiles.stats.downloading <= 2 && elapsed >= 10000 ) || elapsed > 25000;
+			const stop = ( ( this.tiles?.stats?.downloading ?? 0 ) <= 2 && elapsed >= 10000 ) || elapsed > 25000;
 			if ( stop ) {
 
 				this.emit( 'notice', { visible: false } );
@@ -667,6 +664,21 @@ export class MapTilesViewer extends MapThreeViewer {
 			}
 
 		}, 2000 );
+
+	}
+	initializeCameraPosition() {
+
+		if ( this.initialCameraSet ) return;
+		this.initialCameraSet = true;
+		const camera = this.getStartupCamera();
+		if ( ! camera ) {
+
+			this.setCameraFromTilesBounds();
+			return;
+
+		}
+		this.setCameraPosition( camera );
+		this.showStartupLocationNotice();
 
 	}
 	createFeatureMaterial( object ) {
@@ -865,7 +877,7 @@ export class MapTilesViewer extends MapThreeViewer {
 
 		}
 
-		if ( ! this.tiles.root || ! this.cameraReady || this.pendingCamera || this.applyingCameraPosition ) return;
+		if ( ! this.tiles.root || ! this.cameraReady || this.applyingCameraPosition ) return;
 
 		// The renderer group contains the visible tile scenes. Wait for viewer
 		// materials before scanning a mesh so the selection can use its shader.
@@ -890,7 +902,7 @@ export class MapTilesViewer extends MapThreeViewer {
 
 				}
 
-				if ( ! this.tiles?.root || ! this.cameraReady || this.pendingCamera || this.applyingCameraPosition ) return;
+				if ( ! this.tiles?.root || ! this.cameraReady || this.applyingCameraPosition ) return;
 				this.scanFeatureSelection( selection );
 				if ( this.featureSelection !== selection ) return;
 				if ( ! this.isTilesLoading() ) this.finishFeatureSelection( 'unavailable' );
@@ -1031,14 +1043,7 @@ export class MapTilesViewer extends MapThreeViewer {
 			if ( this.tiles !== tiles ) return;
 			this.updateLocalFrame();
 			this.updateTilesetBoundary();
-			if ( this.pendingCamera ) {
-
-				const camera = this.pendingCamera;
-				this.pendingCamera = null;
-				this.initialCameraSet = true;
-				this.setCameraPosition( camera );
-
-			} else if ( initializeCamera ) this.initializeCameraPosition();
+			if ( initializeCamera ) this.initializeCameraPosition();
 			this.requestRender();
 
 		} );
@@ -1204,14 +1209,11 @@ export class MapTilesViewer extends MapThreeViewer {
 		return this.tiles?.ellipsoid || WGS84_ELLIPSOID;
 
 	}
-	isModelReady() {
-
-		return Boolean( this.tiles?.root );
-
-	}
 	onSceneReady() {
 
 		this.reinitTiles( true );
+		this.showStartupLocationNotice();
+		if ( this.initialCameraSet ) this.emitCompassRotation();
 		if ( this.debugContainer ) this.initTweakPane();
 
 	}

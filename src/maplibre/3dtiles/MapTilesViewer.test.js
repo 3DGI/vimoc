@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MeshBasicMaterial } from 'three';
 
 mock.module( '3d-tiles-renderer/three', () => ( { TilesRenderer: class {}, WGS84_ELLIPSOID: {} } ) );
 mock.module( '3d-tiles-renderer/core', () => ( { LRUCache: class {} } ) );
@@ -450,5 +450,117 @@ test( 'selectFeature scans tableAccessors lazily without reading full rows or ve
 	expect( sharedMeta.propertyReads ).toEqual( [] );
 	expect( firstShared.material.userData.highlightedFeatureId.value ).toBe( - 1 );
 	expect( secondShared.material.userData.highlightedFeatureId.value ).toBe( 1 );
+
+} );
+
+test( 'setCameraPosition jumps before scene/tiles are ready and defers marker and camera emit', () => {
+
+	const viewer = Object.create( MapTilesViewer.prototype );
+	const jumpCalls = [];
+	const scheduled = [];
+	let modelFrameCalls = 0;
+	const prevWindow = globalThis.window;
+	globalThis.window = {
+		setTimeout: fn => scheduled.push( fn ),
+		clearTimeout: () => {}
+	};
+	try {
+
+		Object.assign( viewer, {
+			scene: null,
+			markerScene: null,
+			cameraReady: false,
+			cameraUpdateTimer: null,
+			cameraApplyTimer: null,
+			ecefGroup: new Group(),
+			localTransform: new Matrix4(),
+			listeners: new Map(),
+			getEllipsoid: () => ( {
+				getCartographicToPosition( lat, lon, h, out ) { return out.set( lon, lat, h ); },
+				getEastNorthUpAxes( _lat, _lon, e, n, u ) { e.set( 1, 0, 0 ); n.set( 0, 1, 0 ); u.set( 0, 0, 1 ); },
+				getPositionToCartographic( p, out ) { return Object.assign( out, { lon: p.x, lat: p.y, height: p.z } ); }
+			} ),
+			map: {
+				calculateCameraOptionsFromTo: ( _from, _fromAlt, to, toAlt ) => ( {
+					center: to, elevation: toAlt, zoom: 16, pitch: 45, bearing: 10
+				} ),
+				jumpTo: options => jumpCalls.push( options ),
+				getBearing: () => 10,
+				triggerRepaint: () => {}
+			},
+			updateModelFrame: () => { modelFrameCalls ++; }
+		} );
+
+		viewer.setCameraPosition( { lng: 4.357, lat: 52.011, ox: - 100, oy: 200, oz: 150, placeMarker: true } );
+
+		expect( jumpCalls ).toHaveLength( 1 );
+		expect( jumpCalls[ 0 ].zoom ).toBe( 16 );
+		expect( modelFrameCalls ).toBe( 0 );
+		expect( viewer.pendingMarker ).not.toBeNull();
+
+		viewer.removeMarker();
+		expect( viewer.pendingMarker ).toBeNull();
+
+		scheduled.shift()();
+		expect( viewer.pendingCameraEmit ).toBe( true );
+
+	} finally {
+
+		globalThis.window = prevWindow;
+
+	}
+
+} );
+
+test( 'getStartupCamera prefers initialCamera, queues location notice for onSceneReady, and falls back to bounds', () => {
+
+	const delft = { name: 'TU Delft', lng: 4.37, lat: 52.0, ox: - 200, oy: 250, oz: - 180 };
+	const urlCamera = { lng: 4.88, lat: 52.36, ox: - 230, oy: 360, oz: 277 };
+	const viewer = Object.create( MapTilesViewer.prototype );
+	const events = [];
+	const prevWindow = globalThis.window;
+	globalThis.window = { setInterval: () => 1, clearInterval: () => {} };
+	try {
+
+		Object.assign( viewer, {
+			initialCamera: urlCamera,
+			locations: [ delft ],
+			startupLocation: null,
+			initialCameraSet: true,
+			emit: ( name, payload ) => events.push( [ name, payload ] ),
+			reinitTiles: () => {},
+			emitCompassRotation: () => events.push( [ 'compass' ] )
+		} );
+
+		expect( viewer.getStartupCamera() ).toEqual( { ...urlCamera, placeMarker: undefined } );
+		expect( viewer.startupLocation ).toBeNull();
+
+		viewer.initialCamera = null;
+		viewer.locations = [ { name: 'Invalid' }, delft ];
+		expect( viewer.getStartupCamera() ).toBe( delft );
+
+		viewer.onSceneReady();
+		expect( viewer.startupLocation ).toBeNull();
+		expect( events ).toEqual( [
+			[ 'notice', { visible: true, text: 'TU Delft' } ],
+			[ 'compass' ]
+		] );
+
+		let boundsFallbackCalled = false;
+		viewer.setCameraFromTilesBounds = () => { boundsFallbackCalled = true; };
+		viewer.initializeCameraPosition();
+		expect( boundsFallbackCalled ).toBe( false );
+
+		viewer.locations = [];
+		viewer.initialCameraSet = false;
+		expect( viewer.getStartupCamera() ).toBeNull();
+		viewer.initializeCameraPosition();
+		expect( boundsFallbackCalled ).toBe( true );
+
+	} finally {
+
+		globalThis.window = prevWindow;
+
+	}
 
 } );

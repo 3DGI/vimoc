@@ -107,7 +107,8 @@ export class MapThreeViewer {
 		this.initialCamera = options.initialCamera || null;
 		this.initialMapView = options.initialMapView || {};
 		this.markerUrl = options.markerUrl || markerSprite;
-		this.pendingCamera = null;
+		this.pendingMarker = null;
+		this.pendingCameraEmit = false;
 		this.listeners = new Map();
 
 		this.map = null;
@@ -257,7 +258,6 @@ export class MapThreeViewer {
 		};
 		this.map = new MapLibreMap( {
 			container: this.container,
-			style: this.getBasemapStyle(),
 			center: this.initialMapView.center ?? [ 0, 0 ],
 			zoom: this.initialMapView.zoom ?? 2,
 			pitch: this.initialMapView.pitch ?? 0,
@@ -274,11 +274,14 @@ export class MapThreeViewer {
 		this.updateMapClippingPlanes();
 		this.map.on( 'resize', this.updateMapClippingPlanes );
 		this.refreshAttributionControl();
+		const startupCamera = this.getStartupCamera();
+		if ( startupCamera ) this.setCameraPosition( startupCamera );
 		this.map.on( 'style.load', this.onStyleLoad );
 		this.map.on( 'move', this.onMapMove );
 		this.map.on( 'moveend', this.onMapMoveEnd );
 		this.map.on( 'sourcedata', this.onSourceData );
 		this.map.on( 'error', this.onMapError );
+		this.map.setStyle( this.getBasemapStyle() );
 
 		const canvas = this.map.getCanvas();
 		canvas.addEventListener( 'pointermove', this.onPointerMove, false );
@@ -514,6 +517,7 @@ export class MapThreeViewer {
 		this.rayIntersect.visible = false;
 		this.scene.add( this.rayIntersect );
 
+		if ( this.pendingMarker ) this.placeMarkerAtCartographic( this.pendingMarker.lat, this.pendingMarker.lon );
 		this.onSceneReady();
 
 	}
@@ -535,8 +539,12 @@ export class MapThreeViewer {
 		this.localTransform.makeTranslation( mercator.x, mercator.y, mercator.z )
 			.scale( new Vector3( scale, - scale, scale ) )
 			.multiply( new Matrix4().makeRotationX( Math.PI / 2 ) );
-		this.updateModelFrame();
-		this.updateMarkerPosition();
+		if ( this.scene ) {
+
+			this.updateModelFrame();
+			this.updateMarkerPosition();
+
+		}
 		return true;
 
 	}
@@ -564,6 +572,7 @@ export class MapThreeViewer {
 		this.renderCamera.matrixWorldInverse.identity();
 		this.renderCamera.position.copy( this.camera.position );
 		this.cameraReady = true;
+		if ( this.pendingCameraEmit ) this.scheduleCameraUpdate();
 		this.updateModels();
 		if ( this.markerHeightNeedsUpdate ) {
 
@@ -654,13 +663,8 @@ export class MapThreeViewer {
 			this.cameraApplyTimer = null;
 
 		}
+		if ( ! this.map ) return;
 		const coordinateFrame = this.getCoordinateFrame();
-		if ( ! this.scene || ! this.map || ! this.isModelReady() ) {
-
-			this.pendingCamera = position;
-			return;
-
-		}
 		const { lng, lat } = position;
 		this.updateLocalFrame( { lng, lat } );
 		const frame = cameraPositionToFrame( coordinateFrame.ellipsoid, coordinateFrame.group, position );
@@ -728,6 +732,13 @@ export class MapThreeViewer {
 	scheduleCameraUpdate() {
 
 		if ( this.cameraUpdateTimer !== null ) window.clearTimeout( this.cameraUpdateTimer );
+		if ( ! this.cameraReady ) {
+
+			this.pendingCameraEmit = true;
+			return;
+
+		}
+		this.pendingCameraEmit = false;
 		this.cameraUpdateTimer = window.setTimeout( () => {
 
 			this.cameraUpdateTimer = null;
@@ -738,6 +749,12 @@ export class MapThreeViewer {
 	}
 	placeMarkerAtCartographic( lat, lon ) {
 
+		if ( ! this.markerScene ) {
+
+			this.pendingMarker = { lat, lon };
+			return;
+
+		}
 		this.removeMarker();
 		const map = new TextureLoader().load( this.markerUrl, () => this.requestRender() );
 		map.colorSpace = SRGBColorSpace;
@@ -832,6 +849,7 @@ export class MapThreeViewer {
 	}
 	removeMarker() {
 
+		this.pendingMarker = null;
 		this.markerHeightNeedsUpdate = false;
 		if ( ! this.markerScene ) return;
 		const marker = this.markerScene.getObjectByName( this.markerName );
@@ -970,17 +988,15 @@ export class MapThreeViewer {
 		return WGS84;
 
 	}
-	isModelReady() {
+	getStartupCamera() {
 
-		return true;
+		return readCameraPosition( this.initialCamera );
 
 	}
 	onSceneReady() {
 
-		const position = this.pendingCamera || this.initialCamera;
-		this.pendingCamera = null;
 		this.initialCameraSet = true;
-		if ( position ) this.setCameraPosition( position );
+		this.emitCompassRotation();
 
 	}
 	onModelStyleLoad() {}
